@@ -668,9 +668,6 @@ export function App() {
 
               <h4>Export & Bundle (F-04, F-17, F-18, F-20)</h4>
               <div className="form-row" style={{ flexWrap: 'wrap' }}>
-                <a className="btn primary" href={`/api/projects/${activeProject.id}/export-bundle`}>
-                  Download .testaccino
-                </a>
                 {activeTestCase && (
                   <a
                     className="btn"

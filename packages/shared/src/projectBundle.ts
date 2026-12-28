@@ -1,10 +1,10 @@
 import type { GlobalSettings, Project } from './types';
 
-export const AIO_BUNDLE_EXTENSION = 'testaccino';
-export const AIO_BUNDLE_MIME = 'application/x-testaccino+json';
+export const AIO_BUNDLE_EXTENSION = 'aio-testing';
+export const AIO_BUNDLE_MIME = 'application/x-aio-testing+json';
 
 export interface ProjectBundle {
-  format: 'testaccino-bundle';
+  format: 'aio-testing-bundle';
   formatVersion: 1;
   exportedAt: number;
   project: Project;
@@ -13,7 +13,7 @@ export interface ProjectBundle {
 
 export function createProjectBundle(project: Project, globalSettings?: GlobalSettings): ProjectBundle {
   return {
-    format: 'testaccino-bundle',
+    format: 'aio-testing-bundle',
     formatVersion: 1,
     exportedAt: Date.now(),
     project,

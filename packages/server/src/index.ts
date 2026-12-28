@@ -388,7 +388,7 @@ app.post('/api/api-runner/execute', async (req, res) => {
   res.json({ success: true, result });
 });
 
-// Portable .testaccino bundle export / import (F-04)
+// Portable .aio-testing bundle export / import (F-04)
 app.get('/api/projects/:id/export-bundle', (req, res) => {
   const { projects, settings } = getWorkspace();
   const project = projects.find((p) => p.id === req.params.id);
