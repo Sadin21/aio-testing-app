@@ -1,0 +1,284 @@
+import { create } from 'zustand';
+import type {
+  BrowserType,
+  DbStats,
+  Project,
+  RunSummary,
+  StepResult,
+  TestCase,
+  TestStep
+} from './types';
+
+interface WorkspaceState {
+  projects: Project[];
+  activeProjectId: string | null;
+  activeTestCaseId: string | null;
+  dbStats: DbStats | null;
+  loading: boolean;
+  saving: boolean;
+  running: boolean;
+  paused: boolean;
+  liveResults: StepResult[];
+  lastSummary: RunSummary | null;
+  error: string | null;
+
+  loadWorkspace: () => Promise<void>;
+  saveWorkspace: (projects: Project[]) => Promise<void>;
+  setActiveProject: (id: string) => void;
+  setActiveTestCase: (id: string) => void;
+  createProject: (name: string, baseUrl: string) => Promise<void>;
+  deleteProject: (id: string) => Promise<void>;
+  updateProject: (project: Project) => Promise<void>;
+  createTestCase: (name: string, code: string) => Promise<void>;
+  deleteTestCase: (id: string) => Promise<void>;
+  updateSteps: (testCaseId: string, steps: TestStep[]) => Promise<void>;
+  runActiveTestCase: (browserType?: BrowserType) => Promise<void>;
+  pauseRun: () => Promise<void>;
+  resumeRun: () => Promise<void>;
+  stopRun: () => Promise<void>;
+  applyLiveProgress: (result: StepResult) => void;
+}
+
+export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
+  projects: [],
+  activeProjectId: null,
+  activeTestCaseId: null,
+  dbStats: null,
+  loading: false,
+  saving: false,
+  running: false,
+  paused: false,
+  liveResults: [],
+  lastSummary: null,
+  error: null,
+
+  loadWorkspace: async () => {
+    set({ loading: true, error: null });
+    try {
+      const [wsRes, statsRes] = await Promise.all([
+        fetch('/api/workspace'),
+        fetch('/api/db/stats')
+      ]);
+      const ws = (await wsRes.json()) as { projects?: Project[] };
+      const statsData = (await statsRes.json()) as { stats?: DbStats };
+      const projects = ws.projects || [];
+      const firstProj = projects[0] || null;
+      const firstTc = firstProj?.testCases?.[0] || null;
+      set({
+        projects,
+        activeProjectId: get().activeProjectId || firstProj?.id || null,
+        activeTestCaseId: get().activeTestCaseId || firstTc?.id || null,
+        dbStats: statsData.stats || null,
+        loading: false
+      });
+    } catch (err) {
+      set({
+        loading: false,
+        error: err instanceof Error ? err.message : 'Gagal memuat workspace dari server'
+      });
+    }
+  },
+
+  saveWorkspace: async (projects) => {
+    set({ projects, saving: true, error: null });
+    try {
+      const res = await fetch('/api/workspace', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projects })
+      });
+      const data = (await res.json()) as { success: boolean; stats?: DbStats; error?: string };
+      if (!data.success) throw new Error(data.error || 'Gagal menyimpan workspace');
+      set({ saving: false, dbStats: data.stats || get().dbStats });
+    } catch (err) {
+      set({
+        saving: false,
+        error: err instanceof Error ? err.message : 'Gagal menyimpan workspace'
+      });
+    }
+  },
+
+  setActiveProject: (id) => {
+    const proj = get().projects.find((p) => p.id === id);
+    set({
+      activeProjectId: id,
+      activeTestCaseId: proj?.testCases?.[0]?.id || null,
+      liveResults: [],
+      lastSummary: null
+    });
+  },
+
+  setActiveTestCase: (id) => {
+    set({ activeTestCaseId: id, liveResults: [], lastSummary: null });
+  },
+
+  createProject: async (name, baseUrl) => {
+    const now = Date.now();
+    const id = `proj_${Math.random().toString(36).slice(2, 10)}`;
+    const project: Project = {
+      id,
+      name: name.trim(),
+      version: '1.0.0',
+      baseUrl: baseUrl.trim() || 'https://example.com',
+      projectType: 'web',
+      environment: { BASE_URL: baseUrl.trim() || 'https://example.com' },
+      settings: {
+        headless: false,
+        slowMoMs: 150,
+        defaultTimeoutMs: 15000,
+        fallbackTimeoutMs: 5000,
+        retryCount: 1,
+        screenshotMode: 'failure_only',
+        recordVideo: false,
+        ignoreHTTPSErrors: false,
+        browserType: 'chromium'
+      },
+      suites: [],
+      testCases: [],
+      runHistory: [],
+      createdAt: now,
+      updatedAt: now
+    };
+    const next = [project, ...get().projects];
+    await get().saveWorkspace(next);
+    set({ activeProjectId: id, activeTestCaseId: null });
+  },
+
+  deleteProject: async (id) => {
+    const next = get().projects.filter((p) => p.id !== id);
+    await get().saveWorkspace(next);
+    const first = next[0] || null;
+    set({
+      activeProjectId: first?.id || null,
+      activeTestCaseId: first?.testCases?.[0]?.id || null
+    });
+  },
+
+  updateProject: async (updated) => {
+    const next = get().projects.map((p) =>
+      p.id === updated.id ? { ...updated, updatedAt: Date.now() } : p
+    );
+    await get().saveWorkspace(next);
+  },
+
+  createTestCase: async (name, code) => {
+    const projId = get().activeProjectId;
+    if (!projId) return;
+    const now = Date.now();
+    const tcId = `tc_${Math.random().toString(36).slice(2, 10)}`;
+    const proj = get().projects.find((p) => p.id === projId);
+    if (!proj) return;
+
+    const tc: TestCase = {
+      id: tcId,
+      projectId: projId,
+      module: 'Core',
+      scenarioCode: code.trim() || `TS-${String(proj.testCases.length + 1).padStart(3, '0')}`,
+      name: name.trim(),
+      testType: 'positive',
+      priority: 'high',
+      baseUrl: proj.baseUrl,
+      platform: 'web',
+      lastRunStatus: 'untested',
+      steps: [
+        {
+          id: `st_${Math.random().toString(36).slice(2, 10)}`,
+          testCaseId: tcId,
+          stepOrder: 1,
+          type: 'navigate',
+          url: '{{BASE_URL}}',
+          description: 'Buka halaman awal'
+        }
+      ],
+      elements: [],
+      createdAt: now,
+      updatedAt: now
+    };
+    const next = get().projects.map((p) =>
+      p.id === projId ? { ...p, testCases: [...p.testCases, tc], updatedAt: now } : p
+    );
+    await get().saveWorkspace(next);
+    set({ activeTestCaseId: tcId });
+  },
+
+  deleteTestCase: async (id) => {
+    const projId = get().activeProjectId;
+    if (!projId) return;
+    const next = get().projects.map((p) =>
+      p.id === projId
+        ? { ...p, testCases: p.testCases.filter((tc) => tc.id !== id), updatedAt: Date.now() }
+        : p
+    );
+    await get().saveWorkspace(next);
+    const updatedProj = next.find((p) => p.id === projId);
+    set({ activeTestCaseId: updatedProj?.testCases?.[0]?.id || null });
+  },
+
+  updateSteps: async (testCaseId, steps) => {
+    const projId = get().activeProjectId;
+    if (!projId) return;
+    const normalized = steps.map((s, idx) => ({ ...s, stepOrder: idx + 1 }));
+    const next = get().projects.map((p) =>
+      p.id === projId
+        ? {
+            ...p,
+            testCases: p.testCases.map((tc) =>
+              tc.id === testCaseId ? { ...tc, steps: normalized, updatedAt: Date.now() } : tc
+            ),
+            updatedAt: Date.now()
+          }
+        : p
+    );
+    await get().saveWorkspace(next);
+  },
+
+  runActiveTestCase: async (browserType) => {
+    const { activeProjectId, activeTestCaseId } = get();
+    if (!activeProjectId || !activeTestCaseId) return;
+    set({ running: true, paused: false, liveResults: [], lastSummary: null, error: null });
+    try {
+      const res = await fetch('/api/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId: activeProjectId,
+          testCaseId: activeTestCaseId,
+          browserType
+        })
+      });
+      const data = (await res.json()) as { success: boolean; summary?: RunSummary; error?: string };
+      if (!data.success || !data.summary) {
+        throw new Error(data.error || 'Eksekusi gagal');
+      }
+      set({ running: false, paused: false, lastSummary: data.summary });
+      await get().loadWorkspace();
+    } catch (err) {
+      set({
+        running: false,
+        paused: false,
+        error: err instanceof Error ? err.message : 'Gagal menjalankan test'
+      });
+    }
+  },
+
+  pauseRun: async () => {
+    await fetch('/api/runner/pause', { method: 'POST' });
+    set({ paused: true });
+  },
+
+  resumeRun: async () => {
+    await fetch('/api/runner/resume', { method: 'POST' });
+    set({ paused: false });
+  },
+
+  stopRun: async () => {
+    await fetch('/api/runner/stop', { method: 'POST' });
+    set({ running: false, paused: false });
+  },
+
+  applyLiveProgress: (result) => {
+    set((state) => ({
+      liveResults: [...state.liveResults.filter((r) => r.stepId !== result.stepId), result]
+    }));
+  }
+}));

@@ -1,0 +1,133 @@
+export type StepType =
+  | 'navigate'
+  | 'click'
+  | 'input'
+  | 'select'
+  | 'toggle'
+  | 'submit'
+  | 'hover'
+  | 'wait'
+  | 'keypress'
+  | 'assert_visible'
+  | 'assert_text'
+  | 'assertion'
+  | 'assert_url'
+  | 'scroll'
+  | 'screenshot'
+  | 'maximize_window'
+  | 'call_scenario';
+
+export type ExploratoryStatus = 'passed' | 'failed' | 'blocked';
+export type RunStatus = 'untested' | 'passed' | 'failed' | 'blocked' | 'running' | 'stopped';
+export type BrowserType = 'chromium' | 'firefox' | 'webkit';
+export type ScreenshotMode = 'none' | 'failure_only' | 'all_steps';
+
+export interface TestStep {
+  id: string;
+  testCaseId: string;
+  stepOrder: number;
+  type: StepType;
+  selector?: string;
+  value?: string;
+  url?: string;
+  description?: string;
+  calledScenarioId?: string;
+  exploratoryStatus?: ExploratoryStatus | null;
+  target?: {
+    tagName?: string;
+    text?: string;
+    selectors?: { primary?: string; aria?: string; css?: string; xpath?: string };
+    attributes?: Record<string, string>;
+  };
+}
+
+export interface TestCase {
+  id: string;
+  projectId: string;
+  suiteId?: string | null;
+  module: string;
+  scenarioCode: string;
+  name: string;
+  description?: string;
+  testType: 'positive' | 'negative' | 'edge';
+  priority: 'low' | 'medium' | 'high' | 'critical';
+  baseUrl?: string;
+  platform: 'web' | 'api';
+  lastRunStatus: RunStatus;
+  steps: TestStep[];
+  elements: unknown[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ProjectSettings {
+  headless?: boolean;
+  slowMoMs?: number;
+  defaultTimeoutMs?: number;
+  fallbackTimeoutMs?: number;
+  retryCount?: number;
+  stopOnFirstFailure?: boolean;
+  screenshotMode?: ScreenshotMode;
+  recordVideo?: boolean;
+  ignoreHTTPSErrors?: boolean;
+  browserType?: BrowserType;
+  deviceProfileId?: string;
+  orientation?: 'portrait' | 'landscape';
+  saveAuthSession?: boolean;
+  useAuthSession?: boolean;
+}
+
+export interface StepResult {
+  stepId: string;
+  stepOrder: number;
+  type: StepType;
+  status: 'passed' | 'failed' | 'skipped';
+  durationMs: number;
+  usedSelector?: string;
+  selectorType?: string;
+  error?: string;
+  screenshotFile?: string | null;
+}
+
+export interface RunSummary {
+  runId: string;
+  projectId: string;
+  testCaseId: string;
+  scenarioCode: string;
+  scenarioName: string;
+  browserType: BrowserType;
+  status: 'passed' | 'failed' | 'stopped';
+  startedAt: number;
+  finishedAt: number;
+  durationMs: number;
+  passedCount: number;
+  failedCount: number;
+  skippedCount: number;
+  videoFile?: string | null;
+  stepResults: StepResult[];
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  version: string;
+  description?: string;
+  baseUrl: string;
+  projectType: 'web' | 'api' | 'hybrid';
+  environment: Record<string, string>;
+  settings: ProjectSettings;
+  suites: unknown[];
+  testCases: TestCase[];
+  runHistory?: RunSummary[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface DbStats {
+  dbPath: string;
+  workspaceRootDir: string;
+  fileSizeBytes: number;
+  projects: number;
+  testCases: number;
+  testSteps: number;
+}

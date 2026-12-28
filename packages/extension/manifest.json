@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "AIO Testing App Recorder",
+  "version": "0.1.0",
+  "description": "Chrome Extension companion for AIO Testing App (DOM step recorder over local WebSocket).",
+  "permissions": ["tabs", "storage", "scripting", "alarms", "activeTab"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "AIO Testing App Recorder"
+  }
+}

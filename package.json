@@ -1,0 +1,23 @@
+{
+  "name": "aio-testing-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cross-platform Web-based Automation Step Recorder & Playwright Runner IDE (Core MVP Phase 3A)",
+  "workspaces": [
+    "packages/shared",
+    "packages/server",
+    "packages/web"
+  ],
+  "scripts": {
+    "build:shared": "npm --workspace=@aio-testing/shared run build",
+    "build:server": "npm --workspace=@aio-testing/server run build",
+    "build:web": "npm --workspace=@aio-testing/web run build",
+    "build": "npm run build:shared && npm run build:server && npm run build:web",
+    "dev:server": "npm --workspace=@aio-testing/server run dev",
+    "dev:web": "npm --workspace=@aio-testing/web run dev",
+    "start": "npm --workspace=@aio-testing/server run start"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}
