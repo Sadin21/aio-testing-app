@@ -34,6 +34,7 @@ interface WorkspaceState {
   updateProject: (project: Project) => Promise<void>;
   createTestCase: (name: string, code: string, suiteId?: string | null) => Promise<void>;
   renameTestCase: (testCaseId: string, name: string) => Promise<void>;
+  updateTestCaseMeta: (testCaseId: string, patch: Record<string, unknown>) => Promise<void>;
   deleteTestCase: (id: string) => Promise<void>;
   deleteTestCases: (ids: string[]) => Promise<void>;
   createSuite: (name: string, description?: string, assignTestCaseIds?: string[]) => Promise<void>;
@@ -340,6 +341,34 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             ...p,
             testCases: p.testCases.map((tc) =>
               tc.id === testCaseId ? { ...tc, name: trimmed, updatedAt: now } : tc
+            ),
+            updatedAt: now
+          }
+        : p
+    );
+    await get().saveWorkspace(next);
+  },
+
+  updateTestCaseMeta: async (testCaseId, patch) => {
+    const projId = get().activeProjectId;
+    if (!projId) return;
+    const now = Date.now();
+    const next = get().projects.map((p) =>
+      p.id === projId
+        ? {
+            ...p,
+            testCases: p.testCases.map((tc) =>
+              tc.id === testCaseId
+                ? {
+                    ...tc,
+                    lastRunStatus:
+                      patch.outOfScope === false && tc.lastRunStatus === 'out_of_scope'
+                        ? 'untested'
+                        : tc.lastRunStatus,
+                    meta: { ...(tc.meta || {}), ...patch },
+                    updatedAt: now
+                  }
+                : tc
             ),
             updatedAt: now
           }

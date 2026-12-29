@@ -60,6 +60,7 @@ export interface TestCase {
   baseUrl?: string;
   platform: 'web' | 'api';
   lastRunStatus: RunStatus;
+  meta?: Record<string, unknown> | null;
   steps: TestStep[];
   elements: unknown[];
   createdAt: number;

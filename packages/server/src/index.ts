@@ -545,6 +545,90 @@ app.post('/api/projects/:id/import-xlsx', requireRole('admin', 'qa'), async (req
   }
 });
 
+const VIEWPORT_PRESETS: Record<
+  string,
+  { label: string; width: number; height: number; isMobile: boolean; hasTouch: boolean }
+> = {
+  desktop: { label: 'Desktop', width: 1280, height: 720, isMobile: false, hasTouch: false },
+  tablet: { label: 'Tablet', width: 768, height: 1024, isMobile: true, hasTouch: true },
+  mobile: { label: 'Mobile', width: 375, height: 812, isMobile: true, hasTouch: true }
+};
+
+function resolveSelectedViewports(tc: TestCase) {
+  const raw = Array.isArray(tc.meta?.viewports) ? (tc.meta?.viewports as unknown[]) : [];
+  const valid = raw
+    .map((v) => String(v || '').toLowerCase())
+    .filter((k) => Boolean(VIEWPORT_PRESETS[k]));
+  const unique = Array.from(new Set(valid));
+  return unique.length > 0 ? unique.map((k) => VIEWPORT_PRESETS[k]) : [null];
+}
+
+async function runPlaybackWithViewports(
+  expandedSteps: ReturnType<typeof expandScenarioSteps>,
+  tc: TestCase,
+  baseOpts: Parameters<typeof runPlayback>[1]
+): Promise<RunSummary> {
+  const viewports = resolveSelectedViewports(tc);
+  if (viewports.length === 1) {
+    return runPlayback(expandedSteps, {
+      ...baseOpts,
+      viewportOverride: viewports[0]
+    });
+  }
+
+  const startedAt = Date.now();
+  const combinedResults: RunSummary['stepResults'] = [];
+  let totalPassed = 0;
+  let totalFailed = 0;
+  let totalSkipped = 0;
+  let lastVideo: string | null = null;
+  let anyFailed = false;
+  let anyStopped = false;
+
+  for (const vp of viewports) {
+    const vpRunId = `${baseOpts.runId}_${vp ? vp.label.toLowerCase() : 'def'}`;
+    const vpSummary = await runPlayback(expandedSteps, {
+      ...baseOpts,
+      runId: vpRunId,
+      viewportOverride: vp
+    });
+    if (vpSummary.videoFile) lastVideo = vpSummary.videoFile;
+    if (vpSummary.status === 'failed') anyFailed = true;
+    if (vpSummary.status === 'stopped') anyStopped = true;
+    totalPassed += vpSummary.passedCount;
+    totalFailed += vpSummary.failedCount;
+    totalSkipped += vpSummary.skippedCount;
+    const prefix = vp ? `[${vp.label} ${vp.width}×${vp.height}] ` : '';
+    for (const sr of vpSummary.stepResults || []) {
+      combinedResults.push({
+        ...sr,
+        stepId: `${sr.stepId}_${vp ? vp.label.toLowerCase() : 'def'}`,
+        usedSelector: sr.usedSelector ? `${prefix}${sr.usedSelector}` : prefix.trim() || undefined
+      });
+    }
+    if (anyStopped) break;
+  }
+
+  const finishedAt = Date.now();
+  return {
+    runId: baseOpts.runId,
+    projectId: baseOpts.projectId,
+    testCaseId: baseOpts.testCaseId,
+    scenarioCode: baseOpts.scenarioCode,
+    scenarioName: baseOpts.scenarioName,
+    browserType: baseOpts.browserType || 'chromium',
+    status: anyStopped ? 'stopped' : anyFailed ? 'failed' : 'passed',
+    startedAt,
+    finishedAt,
+    durationMs: finishedAt - startedAt,
+    passedCount: totalPassed,
+    failedCount: totalFailed,
+    skippedCount: totalSkipped,
+    videoFile: lastVideo,
+    stepResults: combinedResults
+  };
+}
+
 let isBatchStopped = false;
 
 // Helper to execute a batch of test cases for Scheduler, Batch Runner & CI Webhook
@@ -637,7 +721,7 @@ async function executeSuiteBatch(
       });
       const expandedSteps = expandScenarioSteps(tc.steps || [], project.testCases, tc.id, 8);
       const runId = `run_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`;
-      const summary = await runPlayback(expandedSteps, {
+      const summary = await runPlaybackWithViewports(expandedSteps, tc, {
         runId,
         projectId: project.id,
         testCaseId: tc.id,
@@ -1032,7 +1116,7 @@ app.post('/api/run', requireRole('admin', 'qa'), async (req, res) => {
   const runId = `run_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`;
 
   broadcast('runner:started', { runId, projectId: project.id, testCaseId: tc.id });
-  const summary: RunSummary = await runPlayback(expandedSteps, {
+  const summary: RunSummary = await runPlaybackWithViewports(expandedSteps, tc, {
     runId,
     projectId: project.id,
     testCaseId: tc.id,

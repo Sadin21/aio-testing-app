@@ -134,6 +134,13 @@ export interface RunPlaybackOptions {
   uploadsDir?: string;
   authSessionPath?: string;
   geoOverride?: 'allow' | 'deny' | null;
+  viewportOverride?: {
+    label?: string;
+    width: number;
+    height: number;
+    isMobile?: boolean;
+    hasTouch?: boolean;
+  } | null;
   onProgress?: (event: {
     runId: string;
     stepIndex: number;
@@ -229,10 +236,18 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
     const geoLat = typeof cfg.defaultLatitude === 'number' ? cfg.defaultLatitude : -6.2088;
     const geoLng = typeof cfg.defaultLongitude === 'number' ? cfg.defaultLongitude : 106.8456;
     const context = await browser.newContext({
-      viewport: deviceCtx.viewport,
+      viewport: options.viewportOverride
+        ? { width: options.viewportOverride.width, height: options.viewportOverride.height }
+        : deviceCtx.viewport,
       deviceScaleFactor: deviceCtx.deviceScaleFactor,
-      isMobile: deviceCtx.isMobile,
-      hasTouch: deviceCtx.hasTouch,
+      isMobile:
+        options.viewportOverride?.isMobile !== undefined
+          ? options.viewportOverride.isMobile
+          : deviceCtx.isMobile,
+      hasTouch:
+        options.viewportOverride?.hasTouch !== undefined
+          ? options.viewportOverride.hasTouch
+          : deviceCtx.hasTouch,
       userAgent: deviceCtx.userAgent,
       locale: deviceCtx.locale,
       timezoneId: deviceCtx.timezoneId,

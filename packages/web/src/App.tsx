@@ -97,6 +97,7 @@ export function App() {
     updateProject,
     createTestCase,
     renameTestCase,
+    updateTestCaseMeta,
     deleteTestCase,
     deleteTestCases,
     createSuite,
@@ -1561,6 +1562,78 @@ export function App() {
                   </button>
                 </div>
               </div>
+              {(() => {
+                const rawVps = Array.isArray(activeTestCase.meta?.viewports)
+                  ? (activeTestCase.meta?.viewports as string[])
+                  : ['desktop'];
+                const selectedVps = new Set(rawVps.map((v) => String(v).toLowerCase()));
+                const vpOptions = [
+                  { key: 'desktop', label: 'Desktop (1280×720)' },
+                  { key: 'tablet', label: 'Tablet (768×1024)' },
+                  { key: 'mobile', label: 'Mobile (375×812)' }
+                ];
+                const toggleVp = (key: string) => {
+                  const next = new Set(selectedVps);
+                  if (next.has(key)) {
+                    if (next.size <= 1) return; // Keep at least 1 viewport selected
+                    next.delete(key);
+                  } else {
+                    next.add(key);
+                  }
+                  void updateTestCaseMeta(activeTestCase.id, {
+                    viewports: Array.from(next),
+                    ...(activeTestCase.lastRunStatus === 'out_of_scope' ||
+                    activeTestCase.meta?.outOfScope === true
+                      ? { outOfScope: false }
+                      : {})
+                  }).then(() => showToast('Data tersimpan'));
+                };
+                const isOos =
+                  activeTestCase.lastRunStatus === 'out_of_scope' ||
+                  activeTestCase.meta?.outOfScope === true;
+                return (
+                  <div className="mb-3 flex flex-col gap-2">
+                    {isOos && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--info-border)] bg-[var(--info-bg)] px-3 py-2 text-[12px] text-[var(--info)]">
+                        <span>
+                          Test case ini sedang berstatus <strong>OUT_OF_SCOPE</strong>, jadi Playwright otomatis melewatinya (0ms).
+                        </span>
+                        <button
+                          type="button"
+                          className="btn primary !h-7 !px-2.5 !text-[11.5px]"
+                          onClick={() => {
+                            void updateTestCaseMeta(activeTestCase.id, {
+                              outOfScope: false
+                            }).then(() => showToast('Status diaktifkan — siap dijalankan'));
+                          }}
+                        >
+                          Aktifkan Test Case
+                        </button>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] px-3 py-2">
+                      <span className="text-[11.5px] font-semibold text-[var(--text-secondary)]">
+                        Viewport Uji:
+                      </span>
+                      {vpOptions.map((vp) => (
+                        <label key={vp.key} className="checkbox-row m-0 !text-[12px]">
+                          <input
+                            type="checkbox"
+                            checked={selectedVps.has(vp.key)}
+                            onChange={() => toggleVp(vp.key)}
+                          />
+                          <span>{vp.label}</span>
+                        </label>
+                      ))}
+                      {selectedVps.size > 1 && (
+                        <span className="pill-info !py-0.5 !text-[10.5px]">
+                          Auto-run {selectedVps.size}× saat Run / Batch Run
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
               {scriptMode ? (
                 <pre className="code max-h-[420px] overflow-auto rounded-lg p-3.5 leading-relaxed">{`import { test, expect } from '@playwright/test';
 
