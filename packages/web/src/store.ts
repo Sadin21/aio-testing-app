@@ -31,6 +31,7 @@ interface WorkspaceState {
   updateProject: (project: Project) => Promise<void>;
   createTestCase: (name: string, code: string) => Promise<void>;
   deleteTestCase: (id: string) => Promise<void>;
+  deleteTestCases: (ids: string[]) => Promise<void>;
   updateSteps: (testCaseId: string, steps: TestStep[]) => Promise<void>;
   runActiveTestCase: (browserType?: BrowserType) => Promise<void>;
   pauseRun: () => Promise<void>;
@@ -222,6 +223,24 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     await get().saveWorkspace(next);
     const updatedProj = next.find((p) => p.id === projId);
     set({ activeTestCaseId: updatedProj?.testCases?.[0]?.id || null });
+  },
+
+  deleteTestCases: async (ids) => {
+    const projId = get().activeProjectId;
+    if (!projId || ids.length === 0) return;
+    const idSet = new Set(ids);
+    const next = get().projects.map((p) =>
+      p.id === projId
+        ? { ...p, testCases: p.testCases.filter((tc) => !idSet.has(tc.id)), updatedAt: Date.now() }
+        : p
+    );
+    await get().saveWorkspace(next);
+    const updatedProj = next.find((p) => p.id === projId);
+    const curActive = get().activeTestCaseId;
+    set({
+      activeTestCaseId:
+        curActive && !idSet.has(curActive) ? curActive : updatedProj?.testCases?.[0]?.id || null
+    });
   },
 
   updateSteps: async (testCaseId, steps) => {

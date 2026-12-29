@@ -70,6 +70,7 @@ export function App() {
     updateProject,
     createTestCase,
     deleteTestCase,
+    deleteTestCases,
     updateSteps,
     runActiveTestCase,
     pauseRun,
@@ -114,6 +115,7 @@ export function App() {
   const [envVal, setEnvVal] = useState('');
   const [viewMode, setViewMode] = useState<'technical' | 'readable'>('technical');
   const [selectedStepIds, setSelectedStepIds] = useState<Set<string>>(new Set());
+  const [selectedTcIds, setSelectedTcIds] = useState<Set<string>>(new Set());
   const [highlightedStepId, setHighlightedStepId] = useState<string | null>(null);
   const [expandedNoteStepId, setExpandedNoteStepId] = useState<string | null>(null);
   const [extractPath, setExtractPath] = useState('');
@@ -513,7 +515,39 @@ export function App() {
 
         {activeProject && (
           <div className="section">
-            <div className="section-title">{t.testCases}</div>
+            <div className="section-title" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  style={{ width: 'auto' }}
+                  checked={
+                    activeProject.testCases.length > 0 &&
+                    selectedTcIds.size === activeProject.testCases.length
+                  }
+                  onChange={(e) => {
+                    if (e.target.checked) {
+                      setSelectedTcIds(new Set(activeProject.testCases.map((tc) => tc.id)));
+                    } else {
+                      setSelectedTcIds(new Set());
+                    }
+                  }}
+                />
+                <span>{t.testCases} ({activeProject.testCases.length})</span>
+              </label>
+              {selectedTcIds.size > 0 && (
+                <button
+                  className="btn danger"
+                  style={{ padding: '2px 7px', fontSize: 10 }}
+                  title={`Hapus ${selectedTcIds.size} test case terpilih`}
+                  onClick={() => {
+                    void deleteTestCases(Array.from(selectedTcIds));
+                    setSelectedTcIds(new Set());
+                  }}
+                >
+                  <Trash2 size={11} /> {selectedTcIds.size}
+                </button>
+              )}
+            </div>
             <div className="form-row">
               <input
                 placeholder="Nama scenario..."
@@ -540,6 +574,20 @@ export function App() {
                   onClick={() => setActiveTestCase(tc.id)}
                 >
                   <div className="tc-item">
+                    <input
+                      type="checkbox"
+                      style={{ width: 'auto', flexShrink: 0 }}
+                      checked={selectedTcIds.has(tc.id)}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => {
+                        setSelectedTcIds((prev) => {
+                          const next = new Set(prev);
+                          if (e.target.checked) next.add(tc.id);
+                          else next.delete(tc.id);
+                          return next;
+                        });
+                      }}
+                    />
                     <span className={`dot ${tc.lastRunStatus}`} />
                     <span className="ellipsis">
                       {tc.scenarioCode}: {tc.name}
@@ -550,6 +598,11 @@ export function App() {
                     title="Hapus test case"
                     onClick={(e) => {
                       e.stopPropagation();
+                      setSelectedTcIds((prev) => {
+                        const next = new Set(prev);
+                        next.delete(tc.id);
+                        return next;
+                      });
                       void deleteTestCase(tc.id);
                     }}
                   >
