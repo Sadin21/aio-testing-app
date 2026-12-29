@@ -39,6 +39,15 @@ interface WorkspaceState {
   applyLiveProgress: (result: StepResult) => void;
 }
 
+function getAuthHeaders(): Record<string, string> {
+  try {
+    const token = localStorage.getItem('aio_auth_token');
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
+
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   projects: [],
   activeProjectId: null,
@@ -55,9 +64,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   loadWorkspace: async () => {
     set({ loading: true, error: null });
     try {
+      const headers = getAuthHeaders();
       const [wsRes, statsRes] = await Promise.all([
-        fetch('/api/workspace'),
-        fetch('/api/db/stats')
+        fetch('/api/workspace', { headers }),
+        fetch('/api/db/stats', { headers })
       ]);
       const ws = (await wsRes.json()) as { projects?: Project[] };
       const statsData = (await statsRes.json()) as { stats?: DbStats };
@@ -84,7 +94,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     try {
       const res = await fetch('/api/workspace', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({ projects })
       });
       const data = (await res.json()) as { success: boolean; stats?: DbStats; error?: string };
@@ -239,7 +249,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     try {
       const res = await fetch('/api/run', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({
           projectId: activeProjectId,
           testCaseId: activeTestCaseId,
@@ -262,17 +272,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   pauseRun: async () => {
-    await fetch('/api/runner/pause', { method: 'POST' });
+    await fetch('/api/runner/pause', { method: 'POST', headers: getAuthHeaders() });
     set({ paused: true });
   },
 
   resumeRun: async () => {
-    await fetch('/api/runner/resume', { method: 'POST' });
+    await fetch('/api/runner/resume', { method: 'POST', headers: getAuthHeaders() });
     set({ paused: false });
   },
 
   stopRun: async () => {
-    await fetch('/api/runner/stop', { method: 'POST' });
+    await fetch('/api/runner/stop', { method: 'POST', headers: getAuthHeaders() });
     set({ running: false, paused: false });
   },
 

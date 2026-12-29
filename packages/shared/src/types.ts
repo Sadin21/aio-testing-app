@@ -15,6 +15,7 @@ export type StepType =
   | 'scroll'
   | 'screenshot'
   | 'maximize_window'
+  | 'file_upload'
   | 'call_scenario';
 
 export type ExploratoryStatus = 'passed' | 'failed' | 'blocked';
@@ -159,6 +160,7 @@ export interface StepResult {
   durationMs: number;
   usedSelector?: string;
   selectorType?: string;
+  selfHealed?: boolean;
   error?: string;
   screenshotPath?: string | null;
   screenshotFile?: string | null;

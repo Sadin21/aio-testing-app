@@ -15,6 +15,7 @@ export type StepType =
   | 'scroll'
   | 'screenshot'
   | 'maximize_window'
+  | 'file_upload'
   | 'call_scenario';
 
 export type ExploratoryStatus = 'passed' | 'failed' | 'blocked';
@@ -31,6 +32,7 @@ export interface TestStep {
   value?: string;
   url?: string;
   description?: string;
+  expectedStepResult?: string;
   calledScenarioId?: string;
   exploratoryStatus?: ExploratoryStatus | null;
   target?: {
@@ -39,6 +41,7 @@ export interface TestStep {
     selectors?: { primary?: string; aria?: string; css?: string; xpath?: string };
     attributes?: Record<string, string>;
   };
+  raw?: Record<string, unknown>;
 }
 
 export interface TestCase {
@@ -85,6 +88,7 @@ export interface StepResult {
   durationMs: number;
   usedSelector?: string;
   selectorType?: string;
+  selfHealed?: boolean;
   error?: string;
   screenshotFile?: string | null;
 }

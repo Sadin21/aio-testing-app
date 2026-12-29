@@ -131,6 +131,7 @@ export interface RunPlaybackOptions {
   env?: Record<string, string>;
   screenshotsDir: string;
   videosDir: string;
+  uploadsDir?: string;
   authSessionPath?: string;
   onProgress?: (event: {
     runId: string;
@@ -245,11 +246,16 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
         try {
           switch (step.type) {
             case 'navigate': {
-              if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
-                throw new Error(`Invalid navigation URL (only http/https allowed): "${rawUrl}"`);
+              let targetUrl = rawUrl;
+              if (targetUrl && !/^https?:\/\//i.test(targetUrl) && options.baseUrl) {
+                const base = options.baseUrl.replace(/\/+$/, '');
+                targetUrl = `${base}${targetUrl.startsWith('/') ? '' : '/'}${targetUrl}`;
               }
-              await page.goto(rawUrl, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
-              usedSelector = rawUrl;
+              if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+                throw new Error(`Invalid navigation URL (only http/https allowed): "${targetUrl}"`);
+              }
+              await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+              usedSelector = targetUrl;
               break;
             }
             case 'click': {
@@ -339,6 +345,28 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
               usedSelector = 'page.screenshot()';
               break;
             }
+            case 'file_upload': {
+              if (!options.uploadsDir) {
+                throw new Error('uploadsDir is not configured for file_upload step');
+              }
+              const safeFile = path.basename(rawVal || '');
+              if (!safeFile) {
+                throw new Error('file_upload step requires a filename inside project _uploads/');
+              }
+              const uploadBase = path.resolve(options.uploadsDir);
+              const resolved = path.resolve(uploadBase, safeFile);
+              if (!resolved.startsWith(uploadBase + path.sep) || !fs.existsSync(resolved)) {
+                throw new Error(`Upload file not found in _uploads/: "${safeFile}"`);
+              }
+              const rawSel = step.target?.selectors?.primary || step.selector || 'input[type="file"]';
+              const fileLoc = page.locator(rawSel).first();
+              // Support hidden/styled <input type="file"> without visibility timeout (v1.4.0 parity)
+              await fileLoc.waitFor({ state: 'attached', timeout: Math.max(2000, fallbackTimeoutMs) });
+              usedSelector = rawSel;
+              selectorType = step.target?.selectors?.primary ? 'primary' : 'attached';
+              await fileLoc.setInputFiles(resolved, { timeout: timeoutMs });
+              break;
+            }
             case 'assert_visible': {
               const found = await locateWithFallback(page, step, fallbackTimeoutMs);
               usedSelector = found.resolvedSelector;
@@ -390,6 +418,7 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
         durationMs: Date.now() - stepStart,
         usedSelector,
         selectorType,
+        selfHealed: Boolean(passed && selectorType && selectorType !== 'primary'),
         error: passed ? undefined : lastError,
         screenshotPath: screenshotInfo?.path ?? null,
         screenshotFile: screenshotInfo?.file ?? null

@@ -1,0 +1,25 @@
+services:
+  aio-testing-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: aio-testing-app
+    restart: unless-stopped
+    ports:
+      - "4170:4170"
+      - "8765:8765"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "4170"
+      EXT_WS_PORT: "8765"
+      DATA_DIR: "/app/data"
+      WORKSPACE_DIR: "/app/data/workspace"
+      # Set AUTH_ENABLED=true when exposing to a shared dev server
+      AUTH_ENABLED: "${AUTH_ENABLED:-false}"
+      AUTH_JWT_SECRET: "${AUTH_JWT_SECRET:-change-me-in-production}"
+      AUTH_ADMIN_USER: "${AUTH_ADMIN_USER:-admin}"
+      AUTH_ADMIN_PASSWORD: "${AUTH_ADMIN_PASSWORD:-admin123}"
+      EXT_WS_REQUIRE_TOKEN: "${EXT_WS_REQUIRE_TOKEN:-false}"
+      CI_WEBHOOK_SECRET: "${CI_WEBHOOK_SECRET:-}"
+    volumes:
+      - ./data:/app/data

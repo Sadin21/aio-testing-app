@@ -1,0 +1,8 @@
+node_modules
+dist
+data
+.git
+.env
+*.log
+packages/*/dist
+packages/*/node_modules

@@ -112,6 +112,33 @@ const INJECTED_RECORDER_SCRIPT = `
     }
   }
 
+  // Floating Stop Recording Toolbar (ignored by DOM recorder)
+  function mountFloatingToolbar() {
+    if (document.getElementById('__aio_floating_bar') || !document.body) return;
+    const bar = document.createElement('div');
+    bar.id = '__aio_floating_bar';
+    bar.setAttribute('data-aio-ignore', 'true');
+    bar.style.cssText = 'position:fixed;bottom:16px;right:16px;z-index:2147483647;display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:999px;background:#0f172a;color:#f8fafc;border:1px solid #f43f5e;font:600 12px system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,0.45);';
+    bar.innerHTML = '<span style="width:8px;height:8px;border-radius:50%;background:#f43f5e;display:inline-block;"></span><span>AIO Recording</span>';
+    const btn = document.createElement('button');
+    btn.textContent = 'Stop';
+    btn.setAttribute('data-aio-ignore', 'true');
+    btn.style.cssText = 'background:#ef4444;color:#fff;border:none;border-radius:999px;padding:4px 10px;font-weight:700;cursor:pointer;font-size:11px;';
+    btn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      emit({ type: '__stop_recording__' });
+      bar.remove();
+    };
+    bar.appendChild(btn);
+    document.body.appendChild(bar);
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', mountFloatingToolbar);
+  } else {
+    mountFloatingToolbar();
+  }
+
   document.addEventListener('click', (e) => {
     const el = e.target;
     if (!el || el.closest('[data-aio-ignore="true"]')) return;

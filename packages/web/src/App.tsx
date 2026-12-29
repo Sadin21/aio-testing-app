@@ -15,10 +15,18 @@ import {
   ArrowDown,
   CheckCircle2,
   XCircle,
-  Clock
+  Clock,
+  Layers,
+  LogOut,
+  Upload
 } from 'lucide-react';
 import { useWorkspaceStore } from './store';
 import type { BrowserType, ExploratoryStatus, StepType, TestStep } from './types';
+import { ElementsPanel } from './components/ElementsPanel';
+import { SchedulesPanel } from './components/SchedulesPanel';
+import { LoginScreen, type CurrentUser } from './components/AuthGate';
+import { AppTour } from './components/AppTour';
+import { APP_LANGUAGES, FOLDER_ICONS, getUiStrings, isRtlLang, type AppLang } from './i18n';
 
 const STEP_TYPES: StepType[] = [
   'navigate',
@@ -33,6 +41,7 @@ const STEP_TYPES: StepType[] = [
   'scroll',
   'screenshot',
   'maximize_window',
+  'file_upload',
   'assert_visible',
   'assert_text',
   'assertion',
@@ -67,10 +76,25 @@ export function App() {
     applyLiveProgress
   } = useWorkspaceStore();
 
-  const [tab, setTab] = useState<'steps' | 'results' | 'api' | 'settings' | 'tutorial'>('steps');
+  const [tab, setTab] = useState<'steps' | 'elements' | 'results' | 'schedules' | 'api' | 'settings' | 'tutorial'>('steps');
+  const [authEnabled, setAuthEnabled] = useState(false);
+  const [authToken, setAuthToken] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('aio_auth_token');
+    } catch {
+      return null;
+    }
+  });
+  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
+  const authHeaders: Record<string, string> = authToken ? { Authorization: `Bearer ${authToken}` } : {};
   const [apiMethod, setApiMethod] = useState<'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'>('GET');
   const [apiEndpoint, setApiEndpoint] = useState('https://httpbin.org/get');
   const [apiBody, setApiBody] = useState('');
+  const [apiAuthType, setApiAuthType] = useState<'none' | 'bearer' | 'basic' | 'apikey'>('none');
+  const [apiAuthValue, setApiAuthValue] = useState('');
+  const [apiKeyName, setApiKeyName] = useState('X-API-Key');
+  const [showScriptGuide, setShowScriptGuide] = useState(false);
+  const [scriptMode, setScriptMode] = useState(false);
   const [apiResult, setApiResult] = useState<{
     status: number;
     statusText: string;
@@ -86,12 +110,55 @@ export function App() {
   const [browser, setBrowser] = useState<BrowserType>('chromium');
   const [envKey, setEnvKey] = useState('');
   const [envVal, setEnvVal] = useState('');
+  const [viewMode, setViewMode] = useState<'technical' | 'readable'>('technical');
+  const [selectedStepIds, setSelectedStepIds] = useState<Set<string>>(new Set());
+  const [highlightedStepId, setHighlightedStepId] = useState<string | null>(null);
+  const [expandedNoteStepId, setExpandedNoteStepId] = useState<string | null>(null);
+  const [extractPath, setExtractPath] = useState('');
+  const [extractEnvKey, setExtractEnvKey] = useState('');
+  const [extractMsg, setExtractMsg] = useState<string | null>(null);
+  const [lang, setLang] = useState<AppLang>('id');
+  const [showTour, setShowTour] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('aio_tour_done') !== '1';
+    } catch {
+      return false;
+    }
+  });
+  const [newFolderName, setNewFolderName] = useState('');
+  const [newFolderIcon, setNewFolderIcon] = useState(FOLDER_ICONS[0]);
+  const [datasetText, setDatasetText] = useState('');
+  const [datasetMsg, setDatasetMsg] = useState<string | null>(null);
+  const t = getUiStrings(lang);
   const [recording, setRecording] = useState(false);
   const [extClients, setExtClients] = useState(0);
   const [devices, setDevices] = useState<Array<{ id: string; label: string }>>([]);
   const [authInfo, setAuthInfo] = useState<{ exists: boolean; cookieCount: number; originCount: number } | null>(null);
 
   useEffect(() => {
+    fetch('/api/auth/status')
+      .then((r) => r.json())
+      .then((d: { authEnabled?: boolean }) => {
+        const enabled = Boolean(d.authEnabled);
+        setAuthEnabled(enabled);
+        if (enabled && authToken) {
+          fetch('/api/auth/me', { headers: { Authorization: `Bearer ${authToken}` } })
+            .then((r) => r.json())
+            .then((me: { success?: boolean; user?: CurrentUser }) => {
+              if (me.success && me.user) setCurrentUser(me.user);
+              else {
+                localStorage.removeItem('aio_auth_token');
+                setAuthToken(null);
+              }
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }, [authToken]);
+
+  useEffect(() => {
+    if (authEnabled && !authToken) return;
     void loadWorkspace();
     fetch('/api/devices')
       .then((r) => r.json())
@@ -127,7 +194,7 @@ export function App() {
       }
     };
     return () => ws.close();
-  }, [loadWorkspace, applyLiveProgress]);
+  }, [loadWorkspace, applyLiveProgress, authEnabled, authToken]);
 
   useEffect(() => {
     if (!activeProjectId) {
@@ -207,10 +274,40 @@ export function App() {
 
   const handleDeleteStep = (stepId: string) => {
     if (!activeTestCase) return;
+    setSelectedStepIds((prev) => {
+      const next = new Set(prev);
+      next.delete(stepId);
+      return next;
+    });
     void updateSteps(
       activeTestCase.id,
       activeTestCase.steps.filter((s) => s.id !== stepId)
     );
+  };
+
+  const handleBulkDeleteSteps = () => {
+    if (!activeTestCase || selectedStepIds.size === 0) return;
+    void updateSteps(
+      activeTestCase.id,
+      activeTestCase.steps.filter((s) => !selectedStepIds.has(s.id))
+    );
+    setSelectedStepIds(new Set());
+  };
+
+  const handleApplySelfHeal = (stepId: string, newSelector: string) => {
+    if (!activeTestCase || !newSelector) return;
+    const next = activeTestCase.steps.map((s) =>
+      s.id === stepId
+        ? {
+            ...s,
+            selector: newSelector,
+            target: s.target
+              ? { ...s.target, selectors: { ...(s.target.selectors || {}), primary: newSelector } }
+              : { selectors: { primary: newSelector } }
+          }
+        : s
+    );
+    void updateSteps(activeTestCase.id, next);
   };
 
   const handleAddEnv = () => {
@@ -223,18 +320,146 @@ export function App() {
     setEnvVal('');
   };
 
+  const handleJumpToStep = (stepId: string) => {
+    setTab('steps');
+    setHighlightedStepId(stepId);
+    setTimeout(() => {
+      const row = document.getElementById(`step-row-${stepId}`);
+      row?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
+    setTimeout(() => setHighlightedStepId(null), 2500);
+  };
+
+  const handleExtractJsonVar = () => {
+    if (!activeProject || !apiResult?.rawBody || !extractPath.trim() || !extractEnvKey.trim()) return;
+    try {
+      const parsed: unknown = JSON.parse(apiResult.rawBody);
+      const parts = extractPath.trim().replace(/^\$\.?/, '').split('.').filter(Boolean);
+      let cur: unknown = parsed;
+      for (const p of parts) {
+        if (cur && typeof cur === 'object' && p in (cur as Record<string, unknown>)) {
+          cur = (cur as Record<string, unknown>)[p];
+        } else {
+          setExtractMsg(`Path "${extractPath}" tidak ditemukan pada response JSON.`);
+          return;
+        }
+      }
+      const valStr = typeof cur === 'object' ? JSON.stringify(cur) : String(cur ?? '');
+      void updateProject({
+        ...activeProject,
+        environment: { ...activeProject.environment, [extractEnvKey.trim()]: valStr }
+      });
+      setExtractMsg(`Tersimpan: {{${extractEnvKey.trim()}}} = ${valStr.slice(0, 60)}`);
+      setExtractPath('');
+      setExtractEnvKey('');
+    } catch {
+      setExtractMsg('Response API bukan JSON valid.');
+    }
+  };
+
+  const formatReadableStep = (st: TestStep): string => {
+    if (st.description?.trim()) return st.description;
+    switch (st.type) {
+      case 'navigate':
+        return `Buka halaman ${st.url || '{{BASE_URL}}'}`;
+      case 'click':
+        return `Klik elemen ${st.target?.text || st.selector || '(tanpa selector)'}`;
+      case 'input':
+        return `Ketik "${st.value || ''}" pada ${st.selector || 'input'}`;
+      case 'select':
+        return `Pilih opsi "${st.value || ''}" pada ${st.selector || 'dropdown'}`;
+      case 'toggle':
+        return `Ubah status centang ${st.selector || 'checkbox'} menjadi ${st.value || 'true'}`;
+      case 'assert_visible':
+        return `Pastikan ${st.selector || 'elemen'} terlihat di layar`;
+      case 'assert_text':
+        return `Pastikan teks "${st.value || ''}" muncul di ${st.selector || 'halaman'}`;
+      case 'assert_url':
+        return `Pastikan URL mengandung "${st.value || st.url || ''}"`;
+      case 'wait':
+        return `Tunggu ${st.value || '1000'} ms`;
+      case 'screenshot':
+        return 'Ambil tangkapan layar';
+      case 'call_scenario':
+        return `Jalankan scenario turunan (${st.calledScenarioId || '-'})`;
+      default:
+        return `${st.type} ${st.selector || st.value || ''}`.trim();
+    }
+  };
+
   const displayedResults = lastSummary?.stepResults || liveResults;
 
+  const handleImportXlsx = async (file: File) => {
+    if (!activeProject) return;
+    const arrayBuffer = await file.arrayBuffer();
+    const bytes = new Uint8Array(arrayBuffer);
+    let binary = '';
+    for (let i = 0; i < bytes.byteLength; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    const base64 = btoa(binary);
+    const res = await fetch(`/api/projects/${activeProject.id}/import-xlsx`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify({ base64 })
+    });
+    const data = (await res.json()) as { success?: boolean; importedCount?: number; error?: string };
+    if (data.success) {
+      setExportMsg(`Berhasil import ${data.importedCount || 0} test case dari ${file.name}`);
+      await loadWorkspace();
+    } else {
+      setExportMsg(`Gagal import .xlsx: ${data.error || 'Unknown error'}`);
+    }
+  };
+
+  if (authEnabled && !authToken) {
+    return (
+      <LoginScreen
+        onLogin={(token, user) => {
+          localStorage.setItem('aio_auth_token', token);
+          setAuthToken(token);
+          setCurrentUser(user);
+          void loadWorkspace();
+        }}
+      />
+    );
+  }
+
   return (
-    <div className="app-shell">
+    <div className="app-shell" dir={isRtlLang(lang) ? 'rtl' : 'ltr'}>
+      {showTour && (
+        <AppTour
+          onClose={() => {
+            try {
+              localStorage.setItem('aio_tour_done', '1');
+            } catch {}
+            setShowTour(false);
+          }}
+        />
+      )}
       <aside className="sidebar">
         <div className="brand">
           <strong>AIO Testing App</strong>
-          <span className="badge">v0.1.0</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span className="badge">v0.2.0</span>
+            {authEnabled && currentUser && (
+              <button
+                className="icon-btn"
+                title={`Logout (${currentUser.username} · ${currentUser.role})`}
+                onClick={() => {
+                  localStorage.removeItem('aio_auth_token');
+                  setAuthToken(null);
+                  setCurrentUser(null);
+                }}
+              >
+                <LogOut size={13} />
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="section">
-          <div className="section-title">Projects</div>
+          <div className="section-title">{t.projects}</div>
           <div className="form-stack">
             <input
               placeholder="Nama project..."
@@ -282,7 +507,7 @@ export function App() {
 
         {activeProject && (
           <div className="section">
-            <div className="section-title">Test Cases</div>
+            <div className="section-title">{t.testCases}</div>
             <div className="form-row">
               <input
                 placeholder="Nama scenario..."
@@ -348,6 +573,18 @@ export function App() {
           </div>
 
           <div className="controls">
+            <select
+              value={lang}
+              onChange={(e) => setLang(e.target.value as AppLang)}
+              title="Language (10 i18n)"
+              style={{ width: 72 }}
+            >
+              {APP_LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.code.toUpperCase()}
+                </option>
+              ))}
+            </select>
             <select
               value={browser}
               onChange={(e) => setBrowser(e.target.value as BrowserType)}
@@ -415,19 +652,25 @@ export function App() {
 
         <nav className="tabs">
           <button className={tab === 'steps' ? 'active' : ''} onClick={() => setTab('steps')}>
-            <ListChecks size={14} /> Steps ({activeTestCase?.steps.length || 0})
+            <ListChecks size={14} /> {t.steps} ({activeTestCase?.steps.length || 0})
+          </button>
+          <button className={tab === 'elements' ? 'active' : ''} onClick={() => setTab('elements')}>
+            <Layers size={14} /> {t.elements}
           </button>
           <button className={tab === 'results' ? 'active' : ''} onClick={() => setTab('results')}>
-            <History size={14} /> Results & History
+            <History size={14} /> {t.results}
+          </button>
+          <button className={tab === 'schedules' ? 'active' : ''} onClick={() => setTab('schedules')}>
+            <Clock size={14} /> {t.schedules}
           </button>
           <button className={tab === 'api' ? 'active' : ''} onClick={() => setTab('api')}>
-            API & Export
+            {t.apiExport}
           </button>
           <button className={tab === 'settings' ? 'active' : ''} onClick={() => setTab('settings')}>
-            <Settings size={14} /> Settings & Env
+            <Settings size={14} /> {t.settings}
           </button>
           <button className={tab === 'tutorial' ? 'active' : ''} onClick={() => setTab('tutorial')}>
-            Panduan
+            {t.guide}
           </button>
         </nav>
 
@@ -436,16 +679,100 @@ export function App() {
             <div className="panel">
               <div className="panel-header">
                 <h3>Test Steps (F-01, F-05 call_scenario, F-06 Exploratory)</h3>
-                <button className="btn primary" onClick={handleAddStep}>
-                  <Plus size={14} /> Tambah Step
-                </button>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <button
+                    className={scriptMode ? 'btn primary' : 'btn'}
+                    onClick={() => setScriptMode(!scriptMode)}
+                    title="Toggle Visual Mode ↔ Script Mode"
+                  >
+                    {scriptMode ? 'Visual Mode' : 'Script Mode'}
+                  </button>
+                  <button
+                    className="btn"
+                    title="Auto-generate negative / boundary / security test scenarios from elements"
+                    onClick={() => {
+                      if (!activeProject || !activeTestCase) return;
+                      void fetch(`/api/projects/${activeProject.id}/generate-scenarios`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', ...authHeaders },
+                        body: JSON.stringify({ testCaseId: activeTestCase.id })
+                      })
+                        .then((r) => r.json())
+                        .then(() => void loadWorkspace());
+                    }}
+                  >
+                    + Variasi
+                  </button>
+                  <button
+                    className={viewMode === 'readable' ? 'btn primary' : 'btn'}
+                    onClick={() => setViewMode(viewMode === 'technical' ? 'readable' : 'technical')}
+                    title="Switch Human-Readable vs Technical DOM view"
+                  >
+                    {viewMode === 'readable' ? 'Readable (QA)' : 'Technical (DOM)'}
+                  </button>
+                  {selectedStepIds.size > 0 && (
+                    <button className="btn danger" onClick={handleBulkDeleteSteps}>
+                      <Trash2 size={13} /> Hapus ({selectedStepIds.size})
+                    </button>
+                  )}
+                  <button className="btn primary" onClick={handleAddStep}>
+                    <Plus size={14} /> Tambah Step
+                  </button>
+                </div>
               </div>
+              {scriptMode ? (
+                <pre
+                  className="code"
+                  style={{
+                    background: '#020617',
+                    padding: 14,
+                    borderRadius: 8,
+                    border: '1px solid #334155',
+                    overflow: 'auto',
+                    maxHeight: 420,
+                    lineHeight: 1.6
+                  }}
+                >{`import { test, expect } from '@playwright/test';
+
+test('${activeTestCase.scenarioCode}: ${activeTestCase.name.replace(/'/g, "\\'")}', async ({ page }) => {
+${activeTestCase.steps
+  .map((s) => {
+    if (s.type === 'navigate') return `  await page.goto('${s.url || '{{BASE_URL}}'}');`;
+    if (s.type === 'click') return `  await page.locator('${s.selector || ''}').click();`;
+    if (s.type === 'input') return `  await page.locator('${s.selector || ''}').fill('${s.value || ''}');`;
+    if (s.type === 'select') return `  await page.locator('${s.selector || ''}').selectOption('${s.value || ''}');`;
+    if (s.type === 'file_upload') return `  await page.locator('${s.selector || 'input[type="file"]'}').setInputFiles('_uploads/${s.value || 'file.png'}');`;
+    if (s.type === 'assert_visible') return `  await expect(page.locator('${s.selector || ''}')).toBeVisible();`;
+    if (s.type === 'assert_text') return `  await expect(page.locator('${s.selector || ''}')).toContainText('${s.value || ''}');`;
+    if (s.type === 'assert_url') return `  await expect(page).toHaveURL(/${s.value || ''}/);`;
+    return `  // [${s.type}] ${s.selector || s.url || ''} ${s.value || ''}`.trimEnd();
+  })
+  .join('\n')}
+});`}</pre>
+              ) : (
               <table className="table">
                 <thead>
                   <tr>
+                    <th style={{ width: 28 }}>
+                      <input
+                        type="checkbox"
+                        style={{ width: 'auto' }}
+                        checked={
+                          activeTestCase.steps.length > 0 &&
+                          selectedStepIds.size === activeTestCase.steps.length
+                        }
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedStepIds(new Set(activeTestCase.steps.map((s) => s.id)));
+                          } else {
+                            setSelectedStepIds(new Set());
+                          }
+                        }}
+                      />
+                    </th>
                     <th>#</th>
                     <th>Type</th>
-                    <th>Selector / URL / Target</th>
+                    <th>{viewMode === 'readable' ? 'Langkah (Readable QA)' : 'Selector / URL / Target'}</th>
                     <th>Value / Expected</th>
                     <th>Exploratory</th>
                     <th>Aksi</th>
@@ -453,7 +780,30 @@ export function App() {
                 </thead>
                 <tbody>
                   {activeTestCase.steps.map((st, idx) => (
-                    <tr key={st.id}>
+                    <React.Fragment key={st.id}>
+                    <tr
+                      id={`step-row-${st.id}`}
+                      style={
+                        highlightedStepId === st.id
+                          ? { background: 'rgba(239, 68, 68, 0.18)', outline: '1px solid #ef4444' }
+                          : undefined
+                      }
+                    >
+                      <td>
+                        <input
+                          type="checkbox"
+                          style={{ width: 'auto' }}
+                          checked={selectedStepIds.has(st.id)}
+                          onChange={(e) => {
+                            setSelectedStepIds((prev) => {
+                              const next = new Set(prev);
+                              if (e.target.checked) next.add(st.id);
+                              else next.delete(st.id);
+                              return next;
+                            });
+                          }}
+                        />
+                      </td>
                       <td>{idx + 1}</td>
                       <td>
                         <select
@@ -468,7 +818,9 @@ export function App() {
                         </select>
                       </td>
                       <td>
-                        {st.type === 'call_scenario' ? (
+                        {viewMode === 'readable' ? (
+                          <div style={{ fontSize: 12, color: '#e2e8f0' }}>{formatReadableStep(st)}</div>
+                        ) : st.type === 'call_scenario' ? (
                           <select
                             value={st.calledScenarioId || ''}
                             onChange={(e) =>
@@ -521,6 +873,15 @@ export function App() {
                         </select>
                       </td>
                       <td className="actions-cell">
+                        <button
+                          className="icon-btn"
+                          title="Catatan Exploratory (Expected vs Actual & Bug Note)"
+                          onClick={() =>
+                            setExpandedNoteStepId(expandedNoteStepId === st.id ? null : st.id)
+                          }
+                        >
+                          {expandedNoteStepId === st.id ? '▼' : '📝'}
+                        </button>
                         <button className="icon-btn" onClick={() => handleMoveStep(idx, -1)}>
                           <ArrowUp size={13} />
                         </button>
@@ -532,10 +893,72 @@ export function App() {
                         </button>
                       </td>
                     </tr>
+                        {expandedNoteStepId === st.id && (
+                      <tr>
+                        <td colSpan={7} style={{ background: '#0f172a', padding: 10 }}>
+                          <div className="grid-2" style={{ marginBottom: 0 }}>
+                            <label>
+                              Expected Result (Step #{idx + 1})
+                              <input
+                                placeholder="Hasil yang diharapkan..."
+                                value={st.expectedStepResult || ''}
+                                onChange={(e) =>
+                                  handleStepPatch(st.id, { expectedStepResult: e.target.value })
+                                }
+                              />
+                            </label>
+                            <label>
+                              Actual Result
+                              <input
+                                placeholder="Hasil aktual saat pengujian..."
+                                value={typeof st.raw?.actualResult === 'string' ? st.raw.actualResult : ''}
+                                onChange={(e) =>
+                                  handleStepPatch(st.id, {
+                                    raw: { ...(st.raw || {}), actualResult: e.target.value }
+                                  })
+                                }
+                              />
+                            </label>
+                          </div>
+                          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8, color: '#94a3b8' }}>
+                            Bug Note / Catatan Exploratory
+                            <input
+                              placeholder="Catat temuan bug atau observasi QA di sini..."
+                              value={typeof st.raw?.bugNote === 'string' ? st.raw.bugNote : ''}
+                              onChange={(e) =>
+                                handleStepPatch(st.id, {
+                                  raw: { ...(st.raw || {}), bugNote: e.target.value }
+                                })
+                              }
+                            />
+                          </label>
+                        </td>
+                      </tr>
+                    )}
+                    </React.Fragment>
                   ))}
                 </tbody>
               </table>
+              )}
             </div>
+          )}
+
+          {tab === 'elements' && activeProject && (
+            <ElementsPanel
+              projectId={activeProject.id}
+              testCases={activeProject.testCases || []}
+              authHeaders={authHeaders}
+              onChanged={() => void loadWorkspace()}
+            />
+          )}
+
+          {tab === 'schedules' && activeProject && (
+            <SchedulesPanel
+              projectId={activeProject.id}
+              testCases={activeProject.testCases || []}
+              authHeaders={authHeaders}
+              onRan={() => void loadWorkspace()}
+            />
           )}
 
           {tab === 'results' && (
@@ -564,6 +987,29 @@ export function App() {
                         </strong>
                         <span className="muted">{r.durationMs}ms</span>
                         {r.selectorType && <span className="badge">{r.selectorType}</span>}
+                        {r.selfHealed && r.usedSelector && (
+                          <button
+                            className="btn"
+                            style={{
+                              padding: '3px 8px',
+                              fontSize: 11,
+                              borderColor: 'rgba(245, 158, 11, 0.6)',
+                              color: '#fcd34d'
+                            }}
+                            onClick={() => handleApplySelfHeal(r.stepId, r.usedSelector!)}
+                          >
+                            Self-Healed · Simpan Permanen
+                          </button>
+                        )}
+                        {r.status === 'failed' && (
+                          <button
+                            className="btn"
+                            style={{ marginLeft: 'auto', padding: '3px 8px', fontSize: 11 }}
+                            onClick={() => handleJumpToStep(r.stepId)}
+                          >
+                            Go to Step #{r.stepOrder}
+                          </button>
+                        )}
                       </div>
                       {r.usedSelector && <div className="code">{r.usedSelector}</div>}
                       {r.error && <div className="error-text">{r.error}</div>}
@@ -585,6 +1031,63 @@ export function App() {
                     controls
                     src={`/api/artifacts/${activeProject.id}/videos/${lastSummary.videoFile}`}
                   />
+                </div>
+              )}
+
+              {activeProject && activeTestCase && (
+                <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid #334155' }}>
+                  <h4>Data-Driven Loop Runner (JSON Array)</h4>
+                  <div className="form-row" style={{ alignItems: 'flex-start' }}>
+                    <textarea
+                      rows={3}
+                      style={{
+                        flex: 1,
+                        background: '#0f172a',
+                        color: '#f1f5f9',
+                        border: '1px solid #334155',
+                        borderRadius: 6,
+                        padding: 8,
+                        fontFamily: 'monospace',
+                        fontSize: 11
+                      }}
+                      placeholder='[{"USERNAME":"user1","PASS":"123"},{"USERNAME":"user2","PASS":"456"}]'
+                      value={datasetText}
+                      onChange={(e) => setDatasetText(e.target.value)}
+                    />
+                    <button
+                      className="btn success"
+                      onClick={() => {
+                        try {
+                          const rows = JSON.parse(datasetText) as Array<Record<string, string>>;
+                          if (!Array.isArray(rows) || rows.length === 0) throw new Error('Must be non-empty array');
+                          setDatasetMsg('Menjalankan dataset...');
+                          void fetch('/api/run-dataset', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', ...authHeaders },
+                            body: JSON.stringify({
+                              projectId: activeProject.id,
+                              testCaseId: activeTestCase.id,
+                              rows
+                            })
+                          })
+                            .then((r) => r.json())
+                            .then((d: { success?: boolean; totalRows?: number; status?: string }) => {
+                              setDatasetMsg(
+                                d.success
+                                  ? `Selesai (${d.totalRows} baris): ${d.status?.toUpperCase()}`
+                                  : 'Gagal menjalankan dataset'
+                              );
+                              void loadWorkspace();
+                            });
+                        } catch {
+                          setDatasetMsg('Format harus berupa JSON array valid.');
+                        }
+                      }}
+                    >
+                      Run Dataset
+                    </button>
+                  </div>
+                  {datasetMsg && <div className="muted">{datasetMsg}</div>}
                 </div>
               )}
             </div>
@@ -615,12 +1118,20 @@ export function App() {
                   onClick={() => {
                     void fetch('/api/api-runner/execute', {
                       method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
+                      headers: { 'Content-Type': 'application/json', ...authHeaders },
                       body: JSON.stringify({
                         projectId: activeProject.id,
                         spec: {
                           method: apiMethod,
                           endpoint: apiEndpoint,
+                          headers:
+                            apiAuthType === 'bearer' && apiAuthValue
+                              ? [{ key: 'Authorization', value: `Bearer ${apiAuthValue}`, enabled: true }]
+                              : apiAuthType === 'basic' && apiAuthValue
+                                ? [{ key: 'Authorization', value: `Basic ${btoa(apiAuthValue)}`, enabled: true }]
+                                : apiAuthType === 'apikey' && apiAuthValue
+                                  ? [{ key: apiKeyName || 'X-API-Key', value: apiAuthValue, enabled: true }]
+                                  : [],
                           bodyType: apiBody.trim() ? 'json' : 'none',
                           bodyContent: apiBody
                         }
@@ -633,6 +1144,58 @@ export function App() {
                   Send
                 </button>
               </div>
+              <div className="form-row" style={{ alignItems: 'center', marginBottom: 10 }}>
+                <span className="muted">Auth:</span>
+                <select
+                  style={{ width: 130 }}
+                  value={apiAuthType}
+                  onChange={(e) => setApiAuthType(e.target.value as typeof apiAuthType)}
+                >
+                  <option value="none">No Auth</option>
+                  <option value="bearer">Bearer Token</option>
+                  <option value="basic">Basic Auth</option>
+                  <option value="apikey">API Key</option>
+                </select>
+                {apiAuthType === 'apikey' && (
+                  <input
+                    style={{ width: 130 }}
+                    placeholder="Header Name"
+                    value={apiKeyName}
+                    onChange={(e) => setApiKeyName(e.target.value)}
+                  />
+                )}
+                {apiAuthType !== 'none' && (
+                  <input
+                    placeholder={
+                      apiAuthType === 'bearer'
+                        ? 'Token atau {{AUTH_TOKEN}}'
+                        : apiAuthType === 'basic'
+                          ? 'user:password'
+                          : 'API Key value'
+                    }
+                    value={apiAuthValue}
+                    onChange={(e) => setApiAuthValue(e.target.value)}
+                  />
+                )}
+                <button className="btn" onClick={() => setShowScriptGuide(!showScriptGuide)}>
+                  Script Guide (tc.*)
+                </button>
+              </div>
+              {showScriptGuide && (
+                <pre
+                  className="code"
+                  style={{
+                    background: '#020617',
+                    padding: 10,
+                    borderRadius: 6,
+                    border: '1px solid #334155',
+                    marginBottom: 10
+                  }}
+                >{`// Testaccino tc.* API Scripting Cheat Sheet
+const token = tc.getVar('AUTH_TOKEN');
+tc.setVar('USER_ID', res.json.data.id);
+tc.test('Status 200', () => expect(res.status).toBe(200));`}</pre>
+              )}
               {apiMethod !== 'GET' && (
                 <textarea
                   rows={4}
@@ -663,6 +1226,22 @@ export function App() {
                   <pre className="code" style={{ maxHeight: 200, overflow: 'auto' }}>
                     {apiResult.rawBody.slice(0, 4000)}
                   </pre>
+                  <div className="form-row" style={{ marginTop: 10 }}>
+                    <input
+                      placeholder="JSONPath (mis. data.token)"
+                      value={extractPath}
+                      onChange={(e) => setExtractPath(e.target.value)}
+                    />
+                    <input
+                      placeholder="Simpan ke Env Key (mis. AUTH_TOKEN)"
+                      value={extractEnvKey}
+                      onChange={(e) => setExtractEnvKey(e.target.value)}
+                    />
+                    <button className="btn primary" onClick={handleExtractJsonVar}>
+                      Extract → Env
+                    </button>
+                  </div>
+                  {extractMsg && <div className="muted">{extractMsg}</div>}
                 </div>
               )}
 
@@ -676,12 +1255,40 @@ export function App() {
                     Download .feature (BDD)
                   </a>
                 )}
-                <a className="btn" href={`/api/projects/${activeProject.id}/export-csv`}>
+                <a className="btn" href={`/api/projects/${activeProject.id}/export-csv${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
                   Download Excel CSV
+                </a>
+                <a className="btn primary" href={`/api/projects/${activeProject.id}/export-xlsx${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                  Download .xlsx (Binary)
+                </a>
+                <label className="btn" style={{ cursor: 'pointer' }}>
+                  <Upload size={13} /> Import .xlsx
+                  <input
+                    type="file"
+                    accept=".xlsx"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleImportXlsx(f);
+                      e.currentTarget.value = '';
+                    }}
+                  />
+                </label>
+                <a className="btn" href={`/api/projects/${activeProject.id}/export-format/testrail-csv${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                  TestRail CSV
+                </a>
+                <a className="btn" href={`/api/projects/${activeProject.id}/export-format/testrail-xml${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                  TestRail XML
+                </a>
+                <a className="btn" href={`/api/projects/${activeProject.id}/export-format/tsv${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                  TSV
+                </a>
+                <a className="btn" href={`/api/projects/${activeProject.id}/export-format/markdown${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                  Markdown QA Matrix
                 </a>
                 <a
                   className="btn"
-                  href={`/api/projects/${activeProject.id}/export-report-html`}
+                  href={`/api/projects/${activeProject.id}/export-report-html${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}
                   target="_blank"
                   rel="noreferrer"
                 >
@@ -690,7 +1297,10 @@ export function App() {
                 <button
                   className="btn"
                   onClick={() => {
-                    void fetch(`/api/projects/${activeProject.id}/export-playwright`, { method: 'POST' })
+                    void fetch(`/api/projects/${activeProject.id}/export-playwright`, {
+                      method: 'POST',
+                      headers: authHeaders
+                    })
                       .then((r) => r.json())
                       .then((d: { success?: boolean; targetDir?: string; files?: unknown[] }) => {
                         setExportMsg(
@@ -704,6 +1314,21 @@ export function App() {
                   Export Playwright Project
                 </button>
               </div>
+              <h4 style={{ marginTop: 12 }}>Export CI/CD YAML</h4>
+              <div className="form-row" style={{ flexWrap: 'wrap' }}>
+                <a className="btn" href={`/api/projects/${activeProject.id}/export-ci/github${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                  GitHub Actions
+                </a>
+                <a className="btn" href={`/api/projects/${activeProject.id}/export-ci/gitlab${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                  GitLab CI
+                </a>
+                <a className="btn" href={`/api/projects/${activeProject.id}/export-ci/jenkins${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                  Jenkinsfile
+                </a>
+                <a className="btn" href={`/api/projects/${activeProject.id}/export-ci/bitbucket${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                  Bitbucket Pipelines
+                </a>
+              </div>
               {exportMsg && <div className="muted" style={{ marginTop: 8 }}>{exportMsg}</div>}
             </div>
           )}
@@ -711,6 +1336,13 @@ export function App() {
           {tab === 'tutorial' && (
             <div className="panel">
               <h3>Panduan Cepat AIO Testing App (Windows & macOS)</h3>
+              <button
+                className="btn primary"
+                style={{ marginBottom: 12 }}
+                onClick={() => setShowTour(true)}
+              >
+                Mulai 6-Step Interactive Tour
+              </button>
               <ol style={{ lineHeight: 1.8 }}>
                 <li>
                   <strong>Install driver browser (sekali per mesin):</strong> jalankan{' '}
@@ -887,16 +1519,105 @@ export function App() {
                     <button
                       className="btn danger"
                       onClick={() => {
-                        void fetch(`/api/auth/${activeProject.id}`, { method: 'DELETE' }).then(() =>
-                          setAuthInfo({ exists: false, cookieCount: 0, originCount: 0 })
-                        );
+                        void fetch(`/api/auth/${activeProject.id}`, {
+                          method: 'DELETE',
+                          headers: authHeaders
+                        }).then(() => setAuthInfo({ exists: false, cookieCount: 0, originCount: 0 }));
                       }}
                     >
                       Hapus Session
                     </button>
                   )}
+                  <button
+                    className="btn primary"
+                    title="Buka browser manual untuk menyelesaikan CAPTCHA/2FA/SSO lalu simpan auth_session.json"
+                    onClick={() => {
+                      void fetch(`/api/auth/${activeProject.id}/manual-login`, {
+                        method: 'POST',
+                        headers: authHeaders
+                      }).then(() => {
+                        void fetch(`/api/auth/${activeProject.id}/info`, { headers: authHeaders })
+                          .then((r) => r.json())
+                          .then((d: { exists?: boolean; cookieCount?: number; originCount?: number }) =>
+                            setAuthInfo({
+                              exists: Boolean(d.exists),
+                              cookieCount: d.cookieCount || 0,
+                              originCount: d.originCount || 0
+                            })
+                          );
+                      });
+                    }}
+                  >
+                    1-Time Manual Login
+                  </button>
                 </div>
               )}
+
+              <h4>Nested Folders & 16-Icon Picker</h4>
+              <div className="form-row">
+                <select
+                  style={{ width: 64 }}
+                  value={newFolderIcon}
+                  onChange={(e) => setNewFolderIcon(e.target.value)}
+                >
+                  {FOLDER_ICONS.map((ic) => (
+                    <option key={ic} value={ic}>
+                      {ic}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  placeholder="Path folder (mis. Auth/Login/Negative)"
+                  value={newFolderName}
+                  onChange={(e) => setNewFolderName(e.target.value)}
+                />
+                <button
+                  className="btn primary"
+                  onClick={() => {
+                    if (!newFolderName.trim()) return;
+                    const pathKey = newFolderName.trim();
+                    const curFolders = (activeProject as unknown as { folders?: string[] }).folders || [];
+                    const curIcons =
+                      (activeProject as unknown as { folderIcons?: Record<string, string> }).folderIcons || {};
+                    void updateProject({
+                      ...activeProject,
+                      ...( {
+                        folders: Array.from(new Set([...curFolders, pathKey])),
+                        folderIcons: { ...curIcons, [pathKey]: newFolderIcon }
+                      } as object )
+                    });
+                    setNewFolderName('');
+                  }}
+                >
+                  Tambah
+                </button>
+              </div>
+              <ul className="list env-list" style={{ marginBottom: 14 }}>
+                {(((activeProject as unknown as { folders?: string[] }).folders) || []).map((f) => {
+                  const icons =
+                    (activeProject as unknown as { folderIcons?: Record<string, string> }).folderIcons || {};
+                  return (
+                    <li key={f}>
+                      <span>
+                        {icons[f] || '📁'} {f}
+                      </span>
+                      <button
+                        className="icon-btn"
+                        onClick={() => {
+                          const curFolders =
+                            (activeProject as unknown as { folders?: string[] }).folders || [];
+                          void updateProject({
+                            ...activeProject,
+                            ...({ folders: curFolders.filter((x) => x !== f) } as object)
+                          });
+                        }}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
 
               <h4>Environment Variables ({'{{VAR}}'})</h4>
               <div className="form-row">

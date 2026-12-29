@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { GlobalSettings, Project, TestCase, TestElement, TestStep, TestSuite } from '@aio-testing/shared';
+import type { AuthUser, AuthUserRecord, UserRole } from './authService';
+import type { SuiteSchedule } from './schedulerService';
 
 interface DatabaseSyncLike {
   exec(sql: string): void;
@@ -145,6 +147,27 @@ export class SQLiteWorkspaceStorage {
         attributes_json TEXT,
         used_in_step_ids_json TEXT,
         raw_json TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        username TEXT UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'qa',
+        created_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS suite_schedules (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        test_case_ids_json TEXT NOT NULL,
+        interval_minutes INTEGER NOT NULL DEFAULT 60,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        last_run_at INTEGER,
+        last_status TEXT,
+        next_run_at INTEGER,
+        created_at INTEGER NOT NULL
       );
     `);
 
@@ -465,7 +488,97 @@ export class SQLiteWorkspaceStorage {
       testSuites: count('test_suites'),
       testCases: count('test_cases'),
       testSteps: count('test_steps'),
-      testElements: count('test_elements')
+      testElements: count('test_elements'),
+      users: count('users'),
+      schedules: count('suite_schedules')
     };
+  }
+
+  // --- Users (Multi-User Auth & Role Access) ---
+  public listUsers(): AuthUser[] {
+    return this.db
+      .prepare('SELECT id, username, role, created_at FROM users ORDER BY created_at ASC')
+      .all()
+      .map((r) => ({
+        id: String(r.id),
+        username: String(r.username),
+        role: (String(r.role) as UserRole) || 'qa',
+        createdAt: Number(r.created_at || 0)
+      }));
+  }
+
+  public findUserByUsername(username: string): AuthUserRecord | null {
+    const r = this.db
+      .prepare('SELECT id, username, password_hash, role, created_at FROM users WHERE username = ?')
+      .get(username);
+    if (!r) return null;
+    return {
+      id: String(r.id),
+      username: String(r.username),
+      passwordHash: String(r.password_hash),
+      role: (String(r.role) as UserRole) || 'qa',
+      createdAt: Number(r.created_at || 0)
+    };
+  }
+
+  public upsertUser(user: AuthUserRecord): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO users (id, username, password_hash, role, created_at)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(user.id, user.username, user.passwordHash, user.role, user.createdAt);
+  }
+
+  public deleteUser(id: string): void {
+    this.db.prepare('DELETE FROM users WHERE id = ?').run(id);
+  }
+
+  // --- Test Suite Scheduler ---
+  public listSchedules(projectId?: string): SuiteSchedule[] {
+    const rows = projectId
+      ? this.db
+          .prepare('SELECT * FROM suite_schedules WHERE project_id = ? ORDER BY created_at DESC')
+          .all(projectId)
+      : this.db.prepare('SELECT * FROM suite_schedules ORDER BY created_at DESC').all();
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      projectId: String(r.project_id),
+      name: String(r.name),
+      testCaseIds: safeJsonParse<string[]>(r.test_case_ids_json, []),
+      intervalMinutes: Number(r.interval_minutes || 60),
+      enabled: Boolean(r.enabled),
+      lastRunAt: r.last_run_at ? Number(r.last_run_at) : null,
+      lastStatus: (r.last_status ? String(r.last_status) : null) as SuiteSchedule['lastStatus'],
+      nextRunAt: r.next_run_at ? Number(r.next_run_at) : null,
+      createdAt: Number(r.created_at || 0)
+    }));
+  }
+
+  public upsertSchedule(schedule: SuiteSchedule): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO suite_schedules (
+          id, project_id, name, test_case_ids_json, interval_minutes,
+          enabled, last_run_at, last_status, next_run_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        schedule.id,
+        schedule.projectId,
+        schedule.name,
+        JSON.stringify(schedule.testCaseIds || []),
+        schedule.intervalMinutes,
+        schedule.enabled ? 1 : 0,
+        schedule.lastRunAt ?? null,
+        schedule.lastStatus ?? null,
+        schedule.nextRunAt ?? null,
+        schedule.createdAt
+      );
+  }
+
+  public deleteSchedule(id: string): void {
+    this.db.prepare('DELETE FROM suite_schedules WHERE id = ?').run(id);
   }
 }
