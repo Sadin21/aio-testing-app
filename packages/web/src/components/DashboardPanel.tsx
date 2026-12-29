@@ -223,17 +223,19 @@ export function DashboardPanel({
   }, [allRuns, range, useSuiteScope, scopedTcIds]);
 
   const kpis = useMemo(() => {
-    const tracked = testCases.length;
-    const testedCount = testCases.filter((tc) => tc.lastRunStatus !== 'untested').length;
+    const inScopeCases = testCases.filter((tc) => tc.lastRunStatus !== 'out_of_scope');
+    const tracked = inScopeCases.length;
+    const testedCount = inScopeCases.filter((tc) => tc.lastRunStatus !== 'untested').length;
     const coveragePct = tracked > 0 ? Math.round((testedCount / tracked) * 100) : 0;
 
-    const totalRuns = filteredRuns.length;
-    const passedRuns = filteredRuns.filter((r) => r.status === 'passed').length;
+    const executedRuns = filteredRuns.filter((r) => r.status !== 'out_of_scope');
+    const totalRuns = executedRuns.length;
+    const passedRuns = executedRuns.filter((r) => r.status === 'passed').length;
     const passRate = totalRuns > 0 ? Math.round((passedRuns / totalRuns) * 100) : 0;
 
     // Reliability: blend of pass rate and percentage of test cases with zero failures in range
     const tcStats = new Map<string, { pass: number; fail: number }>();
-    for (const r of filteredRuns) {
+    for (const r of executedRuns) {
       const prev = tcStats.get(r.testCaseId) || { pass: 0, fail: 0 };
       if (r.status === 'passed') prev.pass++;
       else prev.fail++;

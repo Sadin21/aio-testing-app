@@ -21,8 +21,8 @@ export type StepType =
   | 'api_request'
   | 'call_scenario';
 
-export type ExploratoryStatus = 'passed' | 'failed' | 'blocked';
-export type RunStatus = 'untested' | 'passed' | 'failed' | 'blocked' | 'running' | 'stopped';
+export type ExploratoryStatus = 'passed' | 'failed' | 'blocked' | 'out_of_scope';
+export type RunStatus = 'untested' | 'passed' | 'failed' | 'blocked' | 'out_of_scope' | 'running' | 'stopped';
 export type BrowserType = 'chromium' | 'firefox' | 'webkit';
 export type ScreenshotMode = 'none' | 'failure_only' | 'all_steps';
 
@@ -113,7 +113,7 @@ export interface RunSummary {
   scenarioCode: string;
   scenarioName: string;
   browserType: BrowserType;
-  status: 'passed' | 'failed' | 'stopped';
+  status: 'passed' | 'failed' | 'stopped' | 'out_of_scope';
   startedAt: number;
   finishedAt: number;
   durationMs: number;

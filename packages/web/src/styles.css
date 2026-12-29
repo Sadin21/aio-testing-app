@@ -542,6 +542,7 @@
 .dot.passed { background: var(--success-solid); }
 .dot.failed { background: var(--danger-solid); }
 .dot.blocked { background: var(--warn-solid); }
+.dot.out_of_scope { background: #64748b; }
 
 /* Tables */
 .table {

@@ -38,20 +38,23 @@ export function expandScenarioSteps(
 }
 
 /**
- * Derives aggregate exploratory testing status with precedence: failed > blocked > passed.
+ * Derives aggregate exploratory testing status with precedence: failed > blocked > passed > out_of_scope.
  */
 export function deriveExploratoryScenarioStatus(steps: Pick<TestStep, 'exploratoryStatus'>[]): ExploratoryStatus | null {
   let hasFailed = false;
   let hasBlocked = false;
   let hasPassed = false;
+  let hasOutOfScope = false;
   for (const s of steps) {
     if (s.exploratoryStatus === 'failed') hasFailed = true;
     else if (s.exploratoryStatus === 'blocked') hasBlocked = true;
     else if (s.exploratoryStatus === 'passed') hasPassed = true;
+    else if (s.exploratoryStatus === 'out_of_scope') hasOutOfScope = true;
   }
   if (hasFailed) return 'failed';
   if (hasBlocked) return 'blocked';
   if (hasPassed) return 'passed';
+  if (hasOutOfScope) return 'out_of_scope';
   return null;
 }
 

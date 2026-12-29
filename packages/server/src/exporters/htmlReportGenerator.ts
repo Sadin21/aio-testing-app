@@ -11,10 +11,12 @@ function escHtml(raw: unknown): string {
 
 export function generateProjectHtmlReport(project: Project): string {
   const history: RunSummary[] = project.runHistory || [];
-  const totalRuns = history.length;
-  const passedRuns = history.filter((r) => r.status === 'passed').length;
-  const failedRuns = history.filter((r) => r.status === 'failed').length;
-  const stoppedRuns = history.filter((r) => r.status === 'stopped').length;
+  const executedHistory = history.filter((r) => r.status !== 'out_of_scope');
+  const totalRuns = executedHistory.length;
+  const passedRuns = executedHistory.filter((r) => r.status === 'passed').length;
+  const failedRuns = executedHistory.filter((r) => r.status === 'failed').length;
+  const stoppedRuns = executedHistory.filter((r) => r.status === 'stopped').length;
+  const oosRuns = history.filter((r) => r.status === 'out_of_scope').length;
   const passRate = totalRuns > 0 ? Math.round((passedRuns / totalRuns) * 100) : 0;
 
   // Inline SVG stacked status bar + duration chart (zero external deps)
@@ -40,7 +42,7 @@ export function generateProjectHtmlReport(project: Project): string {
       const h = Math.max(4, Math.round((r.durationMs / maxDur) * 60));
       const x = idx * 38 + 6;
       const y = 72 - h;
-      const fill = r.status === 'passed' ? '#10b981' : r.status === 'failed' ? '#ef4444' : '#f59e0b';
+      const fill = r.status === 'passed' ? '#10b981' : r.status === 'failed' ? '#ef4444' : r.status === 'out_of_scope' ? '#64748b' : '#f59e0b';
       return `<rect x="${x}" y="${y}" width="26" height="${h}" rx="3" fill="${fill}"><title>${escHtml(r.scenarioCode)}: ${r.durationMs}ms</title></rect>`;
     })
     .join('');
@@ -77,7 +79,7 @@ export function generateProjectHtmlReport(project: Project): string {
         <td>${escHtml(r.scenarioCode)}</td>
         <td>${escHtml(r.scenarioName)}${failedInfo}${shotHtml}</td>
         <td>${escHtml(r.browserType)}</td>
-        <td class="status ${escHtml(r.status)}">${escHtml(r.status.toUpperCase())}</td>
+        <td class="status ${escHtml(r.status)}">${escHtml(r.status === 'out_of_scope' ? 'OUT OF SCOPE' : r.status.toUpperCase())}</td>
         <td>${r.passedCount} / ${r.failedCount} / ${r.skippedCount}</td>
         <td>${r.durationMs} ms</td>
         <td>${escHtml(new Date(r.startedAt).toISOString())}</td>
@@ -103,6 +105,7 @@ export function generateProjectHtmlReport(project: Project): string {
   .status.passed { color: #059669; font-weight: 700; }
   .status.failed { color: #dc2626; font-weight: 700; }
   .status.stopped { color: #d97706; font-weight: 700; }
+  .status.out_of_scope { color: #64748b; font-weight: 700; }
   @media print { .no-print { display: none; } }
 </style>
 </head>
@@ -111,7 +114,7 @@ export function generateProjectHtmlReport(project: Project): string {
     <button onclick="window.print()">Print / Save as PDF</button>
   </div>
   <h1>Laporan Pengujian — ${escHtml(project.name)}</h1>
-  <div class="meta">Base URL: ${escHtml(project.baseUrl)} · Dibuat: ${escHtml(new Date().toISOString())} · Total Test Cases: ${project.testCases.length}</div>
+  <div class="meta">Base URL: ${escHtml(project.baseUrl)} · Dibuat: ${escHtml(new Date().toISOString())} · Total Test Cases: ${project.testCases.length}${oosRuns > 0 ? ` · Out of Scope: ${oosRuns}` : ''}</div>
   <div class="cards">
     <div class="card">Total Runs<strong>${totalRuns}</strong></div>
     <div class="card">Passed<strong>${passedRuns}</strong></div>

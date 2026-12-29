@@ -25,6 +25,19 @@ const VALID_STEP_TYPES = new Set<string>([
   'call_scenario'
 ]);
 
+const OUT_OF_SCOPE_CATEGORIES = new Set<string>([
+  'db_seed',
+  'rate_limit',
+  'multi_viewport',
+  'concurrency',
+  'security_deep',
+  'manual_visual'
+]);
+
+function normalizeCategory(raw: string): string {
+  return raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
+}
+
 export async function exportProjectToXlsx(project: Project): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'aio-testing-app';
@@ -43,7 +56,8 @@ export async function exportProjectToXlsx(project: Project): Promise<Buffer> {
     { header: 'PreCondition', key: 'preCondition', width: 26 },
     { header: 'ExpectedResult', key: 'expectedResult', width: 28 },
     { header: 'StepsCount', key: 'stepsCount', width: 12 },
-    { header: 'Geolocation', key: 'geolocation', width: 14 }
+    { header: 'Geolocation', key: 'geolocation', width: 14 },
+    { header: 'Category', key: 'category', width: 18 }
   ];
   tcSheet.getRow(1).font = { bold: true };
   tcSheet.getRow(1).fill = {
@@ -94,7 +108,8 @@ export async function exportProjectToXlsx(project: Project): Promise<Buffer> {
     ['6. Cek Gaya CSS & Overflow', 'Gunakan Type=assert_css dengan Value="height=40px", "width=200px", "background-color=#1D7F56", atau "no_overflow" (cek horizontal overflow).'],
     ['7. Audit Aksesibilitas (WCAG)', 'Gunakan Type=assert_a11y (otomatis menjalankan axe-core pada Selector atau seluruh halaman jika Selector kosong).'],
     ['8. Nilai Input vs Hidden Input', 'assert_text otomatis memakai inputValue() untuk <input>/<textarea>/<select>. Hindari assert_visible/assert_text pada <input type="hidden">.'],
-    ['9. Status ExploratoryStatus', 'Gunakan passed / failed / blocked / out_of_scope (alias PASS/FAIL/OOS otomatis dipetakan; PENDING menjadi kosong/null). Test case LastStatus=out_of_scope dilewati tanpa dijalankan dan tidak dihitung failed.']
+    ['9. Status ExploratoryStatus', 'Gunakan passed / failed / blocked / out_of_scope (alias PASS/FAIL/OOS otomatis dipetakan; PENDING menjadi kosong/null). Test case LastStatus=out_of_scope dilewati tanpa dijalankan dan tidak dihitung failed.'],
+    ['10. Kolom Category (Auto-Scope)', 'In-scope MVP 1: business_flow, ui_design, ux_interaction, defect_reporting, security_basic. Auto out_of_scope: db_seed, rate_limit, multi_viewport, concurrency, security_deep, manual_visual.']
   ];
   for (const [topic, rule] of guideRows) {
     guideSheet.addRow({ topic, rule });
@@ -116,7 +131,8 @@ export async function exportProjectToXlsx(project: Project): Promise<Buffer> {
       geolocation:
         tc.meta?.geolocation === 'allow' || tc.meta?.geolocation === 'deny'
           ? String(tc.meta.geolocation)
-          : ''
+          : '',
+      category: typeof tc.meta?.category === 'string' ? tc.meta.category : ''
     });
 
     for (const st of tc.steps || []) {
@@ -185,12 +201,22 @@ export async function importTestCasesFromXlsx(
           ? 'deny'
           : undefined;
 
+    const categoryCol = col('category') || col('scopetag') || col('casebasis') || col('scopebasis');
+    const categoryRaw = categoryCol ? normalizeCategory(cellText(row.getCell(categoryCol).value)) : '';
+    const isCategoryOutOfScope = categoryRaw !== '' && OUT_OF_SCOPE_CATEGORIES.has(categoryRaw);
+
     const lastStatusRaw = col('laststatus') ? cellText(row.getCell(col('laststatus')!).value).toLowerCase() : '';
     const isOutOfScope =
+      isCategoryOutOfScope ||
       lastStatusRaw === 'out_of_scope' ||
       lastStatusRaw === 'out of scope' ||
       lastStatusRaw === 'out-of-scope' ||
       lastStatusRaw === 'oos';
+
+    const meta: Record<string, unknown> = {};
+    if (geoOverride) meta.geolocation = geoOverride;
+    if (categoryRaw) meta.category = categoryRaw;
+    if (isOutOfScope) meta.outOfScope = true;
 
     const tc: TestCase = {
       id: `tc_${crypto.randomUUID().slice(0, 8)}`,
@@ -208,9 +234,7 @@ export async function importTestCasesFromXlsx(
       preCondition: cellText(row.getCell(col('precondition') || 9).value) || undefined,
       expectedResult: cellText(row.getCell(col('expectedresult') || 10).value) || undefined,
       lastRunStatus: isOutOfScope ? 'out_of_scope' : 'untested',
-      ...(geoOverride || isOutOfScope
-        ? { meta: { ...(geoOverride ? { geolocation: geoOverride } : {}), ...(isOutOfScope ? { outOfScope: true } : {}) } }
-        : {}),
+      ...(Object.keys(meta).length > 0 ? { meta } : {}),
       steps: [],
       elements: [],
       createdAt: now,
