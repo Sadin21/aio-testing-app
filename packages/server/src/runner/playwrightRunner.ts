@@ -174,7 +174,29 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
       fs.mkdirSync(options.screenshotsDir, { recursive: true });
       const file = `${options.runId}_step_${String(stepOrder).padStart(2, '0')}.png`;
       const fullPath = path.join(options.screenshotsDir, file);
-      await page.screenshot({ path: fullPath, fullPage: false });
+      const origViewport = page.viewportSize();
+      const fitHeight = await page
+        .evaluate(() => {
+          let maxH = document.documentElement.scrollHeight;
+          for (const el of document.querySelectorAll('*')) {
+            const s = getComputedStyle(el);
+            if ((s.overflowY === 'auto' || s.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 20) {
+              const top = el.getBoundingClientRect().top + window.scrollY;
+              const needed = Math.ceil(top + el.scrollHeight);
+              if (needed > maxH) maxH = needed;
+            }
+          }
+          return Math.min(maxH + 24, 8000);
+        })
+        .catch(() => 0);
+      if (origViewport && fitHeight > origViewport.height) {
+        await page.setViewportSize({ width: origViewport.width, height: fitHeight });
+        await page.waitForTimeout(200);
+      }
+      await page.screenshot({ path: fullPath, fullPage: true });
+      if (origViewport && fitHeight > origViewport.height) {
+        await page.setViewportSize(origViewport);
+      }
       return { path: fullPath, file };
     } catch {
       return null;
