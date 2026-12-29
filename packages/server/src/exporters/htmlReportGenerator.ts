@@ -17,6 +17,7 @@ export function generateProjectHtmlReport(project: Project): string {
   const failedRuns = executedHistory.filter((r) => r.status === 'failed').length;
   const stoppedRuns = executedHistory.filter((r) => r.status === 'stopped').length;
   const oosRuns = history.filter((r) => r.status === 'out_of_scope').length;
+  const totalSecFindings = history.reduce((sum, r) => sum + (r.securityFindings?.length || 0), 0);
   const passRate = totalRuns > 0 ? Math.round((passedRuns / totalRuns) * 100) : 0;
 
   // Inline SVG stacked status bar + duration chart (zero external deps)
@@ -74,10 +75,19 @@ export function generateProjectHtmlReport(project: Project): string {
       const shotHtml = shotFile
         ? `<div style="margin-top:4px;"><a href="/api/artifacts/${encodeURIComponent(project.id)}/screenshots/${encodeURIComponent(shotFile)}" target="_blank" style="font-size:11px;">Screenshot (${escHtml(shotFile)})</a></div>`
         : '';
+      const secCount = r.securityFindings?.length || 0;
+      const secHtml = secCount > 0
+        ? `<div style="margin-top:4px;font-size:10px;color:#b45309;">Security warnings (${secCount}): ${escHtml(
+            r.securityFindings!
+              .slice(0, 3)
+              .map((f) => `[${f.severity}] ${f.title}`)
+              .join(' · ')
+          )}${secCount > 3 ? ` · +${secCount - 3} lainnya` : ''}</div>`
+        : '';
       return `
       <tr>
         <td>${escHtml(r.scenarioCode)}</td>
-        <td>${escHtml(r.scenarioName)}${failedInfo}${shotHtml}</td>
+        <td>${escHtml(r.scenarioName)}${failedInfo}${shotHtml}${secHtml}</td>
         <td>${escHtml(r.browserType)}</td>
         <td class="status ${escHtml(r.status)}">${escHtml(r.status === 'out_of_scope' ? 'OUT OF SCOPE' : r.status.toUpperCase())}</td>
         <td>${r.passedCount} / ${r.failedCount} / ${r.skippedCount}</td>
@@ -119,7 +129,7 @@ export function generateProjectHtmlReport(project: Project): string {
     <div class="card">Total Runs<strong>${totalRuns}</strong></div>
     <div class="card">Passed<strong>${passedRuns}</strong></div>
     <div class="card">Failed<strong>${failedRuns}</strong></div>
-    <div class="card">Pass Rate<strong>${passRate}%</strong></div>
+    <div class="card">Pass Rate<strong>${passRate}%</strong></div>${totalSecFindings > 0 ? `\n    <div class="card">Security Warnings<strong>${totalSecFindings}</strong></div>` : ''}
   </div>
   <div style="display:flex; flex-wrap:wrap; gap:20px; align-items:center; margin-bottom:18px; padding:12px; border:1px solid #e2e8f0; border-radius:8px; background:#f8fafc;">
     <div>${statusSvg}</div>

@@ -8,6 +8,7 @@ import {
   type BrowserType,
   type ProjectSettings,
   type RunSummary,
+  type SecurityFinding,
   type StepResult,
   type TestStep
 } from '@aio-testing/shared';
@@ -175,6 +176,31 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
   let browser: Browser | null = null;
   let videoFile: string | null = null;
   const stepResults: StepResult[] = [];
+  const securityFindings: SecurityFinding[] = [];
+  const seenFindingKeys = new Set<string>();
+  const addSecurityFinding = (finding: SecurityFinding) => {
+    if (securityFindings.length >= 50) return;
+    const key = `${finding.category}|${finding.title}|${finding.url || ''}`;
+    if (seenFindingKeys.has(key)) return;
+    seenFindingKeys.add(key);
+    securityFindings.push(finding);
+  };
+  const isHttpsUsed = new Set<string>();
+  const isXssScenario =
+    /xss/i.test(options.scenarioCode) ||
+    /xss/i.test(options.scenarioName) ||
+    steps.some((s) => /<script\b|onerror\s*=|onload\s*=|javascript:|alert\s*\(/i.test(String(s.value || '')));
+  const secretQueryRe = /[?&](access_token|id_token|auth_token|api_key|apikey|password|passwd|secret|bearer)=([^&#]+)/i;
+  const jwtRe = /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/;
+  const bearerRe = /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}/i;
+  const kvSecretRe = /\b(password|passwd|api_key|apikey|client_secret)\s*[:=]\s*[^\s,'"}]{4,}/i;
+  const detectSecretLeak = (text: string): string | null => {
+    if (jwtRe.test(text)) return 'JWT token pattern detected';
+    if (bearerRe.test(text)) return 'Bearer token pattern detected';
+    const kvMatch = text.match(kvSecretRe);
+    if (kvMatch) return `Sensitive key "${kvMatch[1]}" value detected`;
+    return null;
+  };
 
   const captureShot = async (page: Page, stepOrder: number): Promise<{ path: string; file: string } | null> => {
     try {
@@ -263,19 +289,124 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
     const page = await context.newPage();
     page.setDefaultTimeout(timeoutMs);
 
-    // Collect console errors & failed HTTP responses per step
+    // Collect console errors, failed HTTP responses & passive security findings
     let stepConsoleErrors: string[] = [];
     let stepHttpErrors: string[] = [];
+    let stepXssDialogs: string[] = [];
+    if (isXssScenario) {
+      page.on('dialog', async (dialog) => {
+        const msg = `${dialog.type()}: ${dialog.message().slice(0, 120)}`;
+        stepXssDialogs.push(msg);
+        addSecurityFinding({
+          category: 'xss',
+          severity: 'high',
+          title: 'XSS script executed (browser dialog)',
+          detail: msg,
+          url: page.url()
+        });
+        await dialog.dismiss().catch(() => {});
+      });
+    }
     page.on('console', (msg) => {
+      const rawText = msg.text();
       if (msg.type() === 'error') {
-        const text = msg.text().slice(0, 200);
+        const text = rawText.slice(0, 200);
         if (stepConsoleErrors.length < 5) stepConsoleErrors.push(text);
+      }
+      const leak = detectSecretLeak(rawText);
+      if (leak) {
+        addSecurityFinding({
+          category: 'leak',
+          severity: 'medium',
+          title: 'Sensitive data in browser console',
+          detail: `${leak} (value masked)`,
+          url: page.url()
+        });
       }
     });
     page.on('response', (res) => {
-      if (res.status() >= 400) {
-        const entry = `HTTP ${res.status()} ${res.url().slice(0, 120)}`;
+      const resUrl = res.url();
+      const statusCode = res.status();
+      if (statusCode >= 400) {
+        const entry = `HTTP ${statusCode} ${resUrl.slice(0, 120)}`;
         if (stepHttpErrors.length < 5) stepHttpErrors.push(entry);
+      }
+      try {
+        const parsed = new URL(resUrl);
+        if (parsed.protocol === 'https:') {
+          isHttpsUsed.add(parsed.hostname);
+        }
+        const qMatch = resUrl.match(secretQueryRe);
+        if (qMatch) {
+          addSecurityFinding({
+            category: 'leak',
+            severity: 'high',
+            title: 'Sensitive parameter in URL',
+            detail: `Query param "${qMatch[1]}" present in URL (value masked)`,
+            url: `${parsed.origin}${parsed.pathname}`
+          });
+        } else if (jwtRe.test(resUrl)) {
+          addSecurityFinding({
+            category: 'leak',
+            severity: 'high',
+            title: 'JWT token in URL',
+            detail: 'JWT pattern detected in URL (value masked)',
+            url: `${parsed.origin}${parsed.pathname}`
+          });
+        }
+        const pageUrl = page.url();
+        if (pageUrl.startsWith('https://') && parsed.protocol === 'http:' && res.request().resourceType() !== 'document') {
+          addSecurityFinding({
+            category: 'mixed_content',
+            severity: 'medium',
+            title: 'Mixed content (HTTP resource on HTTPS page)',
+            detail: `Loaded ${res.request().resourceType()} over HTTP`,
+            url: `${parsed.origin}${parsed.pathname}`
+          });
+        }
+        if (res.request().resourceType() === 'document' && statusCode >= 200 && statusCode < 400) {
+          const headers = res.headers();
+          const csp = headers['content-security-policy'] || '';
+          const baseOrigin = `${parsed.origin}${parsed.pathname}`;
+          if (!headers['x-content-type-options']) {
+            addSecurityFinding({
+              category: 'header',
+              severity: 'low',
+              title: 'Missing X-Content-Type-Options header',
+              detail: 'Expected "nosniff" on document response',
+              url: baseOrigin
+            });
+          }
+          if (!headers['x-frame-options'] && !/frame-ancestors/i.test(csp)) {
+            addSecurityFinding({
+              category: 'header',
+              severity: 'medium',
+              title: 'Missing clickjacking protection',
+              detail: 'Missing X-Frame-Options or CSP frame-ancestors',
+              url: baseOrigin
+            });
+          }
+          if (!csp) {
+            addSecurityFinding({
+              category: 'header',
+              severity: 'low',
+              title: 'Missing Content-Security-Policy header',
+              detail: 'No CSP header present on document response',
+              url: baseOrigin
+            });
+          }
+          if (parsed.protocol === 'https:' && !headers['strict-transport-security']) {
+            addSecurityFinding({
+              category: 'header',
+              severity: 'medium',
+              title: 'Missing Strict-Transport-Security header',
+              detail: 'HTTPS document response lacks HSTS header',
+              url: baseOrigin
+            });
+          }
+        }
+      } catch {
+        // Ignore non-URL responses (e.g. data:, blob:)
       }
     });
 
@@ -299,6 +430,7 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
       const stepStart = Date.now();
       stepConsoleErrors = [];
       stepHttpErrors = [];
+      stepXssDialogs = [];
       const rawVal = interpolateVariables(step.value, options.env);
       const rawUrl = interpolateVariables(step.url || step.value || options.baseUrl, options.env);
       const isSecretField = /pass|secret|token|pin/i.test(`${step.selector || ''} ${step.value || ''}`);
@@ -613,6 +745,9 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
             default:
               throw new Error(`Unsupported step type: ${step.type}`);
           }
+          if (isXssScenario && stepXssDialogs.length > 0) {
+            throw new Error(`XSS executed: browser dialog triggered (${stepXssDialogs.join('; ')})`);
+          }
           passed = true;
         } catch (err) {
           lastError = err instanceof Error ? err.message : String(err);
@@ -653,6 +788,28 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
       if (!passed && stopOnFirstFailure) {
         failedAndStopped = true;
       }
+    }
+
+    try {
+      const cookies = await context.cookies();
+      for (const c of cookies) {
+        const domainHost = c.domain.replace(/^\./, '');
+        const flagsMissing: string[] = [];
+        if (!c.httpOnly) flagsMissing.push('HttpOnly');
+        if (isHttpsUsed.has(domainHost) && !c.secure) flagsMissing.push('Secure');
+        if (!c.sameSite || (c.sameSite === 'None' && !c.secure)) flagsMissing.push('SameSite');
+        if (flagsMissing.length > 0) {
+          addSecurityFinding({
+            category: 'cookie',
+            severity: flagsMissing.includes('Secure') ? 'medium' : 'low',
+            title: `Cookie "${c.name}" missing flags`,
+            detail: `Missing/weak flags: ${flagsMissing.join(', ')}`,
+            url: c.domain
+          });
+        }
+      }
+    } catch {
+      // Ignore cookie inspection errors
     }
 
     if (cfg.saveAuthSession && options.authSessionPath) {
@@ -723,6 +880,7 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
     failedCount,
     skippedCount,
     videoFile,
+    securityFindings: securityFindings.length > 0 ? securityFindings : undefined,
     stepResults
   };
 }

@@ -189,6 +189,20 @@ export function exportMarkdownMatrix(project: Project): string {
     }
   }
 
+  const securityRuns = testCases
+    .map((tc) => ({ tc, run: history.find((r) => r.testCaseId === tc.id && (r.securityFindings?.length || 0) > 0) }))
+    .filter((x) => Boolean(x.run));
+  if (securityRuns.length > 0) {
+    lines.push('', '## Security Findings (Passive & XSS)', '');
+    for (const { tc, run } of securityRuns) {
+      lines.push(`### ${tc.scenarioCode} — ${tc.name}`);
+      for (const f of run!.securityFindings || []) {
+        lines.push(`- **[${f.severity.toUpperCase()}]** \`${f.category}\` — ${f.title}: ${f.detail}${f.url ? ` (\`${f.url}\`)` : ''}`);
+      }
+      lines.push('');
+    }
+  }
+
   return lines.join('\n').trimEnd();
 }
 

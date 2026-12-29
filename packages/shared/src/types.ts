@@ -179,6 +179,14 @@ export interface StepResult {
   screenshotFile?: string | null;
 }
 
+export interface SecurityFinding {
+  category: 'header' | 'cookie' | 'mixed_content' | 'leak' | 'xss';
+  severity: 'info' | 'low' | 'medium' | 'high';
+  title: string;
+  detail: string;
+  url?: string;
+}
+
 export interface RunSummary {
   runId: string;
   projectId: string;
@@ -194,5 +202,6 @@ export interface RunSummary {
   failedCount: number;
   skippedCount: number;
   videoFile?: string | null;
+  securityFindings?: SecurityFinding[];
   stepResults: StepResult[];
 }
