@@ -36,7 +36,7 @@ import {
   verifyPassword,
   type UserRole
 } from './authService';
-import { exportProjectToXlsx, importTestCasesFromXlsx } from './exporters/xlsxService';
+import { exportAuthRolesTemplateXlsx, exportProjectToXlsx, importAuthRolesFromXlsx, importTestCasesFromXlsx } from './exporters/xlsxService';
 import {
   exportCiConfig,
   exportMarkdownMatrix,
@@ -538,6 +538,16 @@ app.get('/api/templates/test-case.xlsx', async (_req, res) => {
   res.send(buffer);
 });
 
+app.get('/api/templates/auth-roles.xlsx', async (_req, res) => {
+  const buffer = await exportAuthRolesTemplateXlsx();
+  res.setHeader(
+    'Content-Type',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  );
+  res.setHeader('Content-Disposition', 'attachment; filename="template-auth-roles.xlsx"');
+  res.send(buffer);
+});
+
 app.get('/api/projects/:id/export-xlsx', async (req, res) => {
   const { projects } = getWorkspace();
   const project = projects.find((p) => p.id === req.params.id);
@@ -574,10 +584,41 @@ app.post('/api/projects/:id/import-xlsx', requireRole('admin', 'qa'), async (req
     const imported = (await importTestCasesFromXlsx(buffer, project.id, project.baseUrl)).map(
       (tc) => (validSuiteId ? { ...tc, suiteId: validSuiteId } : tc)
     );
+    const sheetRoles = await importAuthRolesFromXlsx(buffer);
+    const existingRoles = Array.isArray(project.settings.authRoles) ? [...project.settings.authRoles] : [];
+    const roleMap = new Map(existingRoles.map((r) => [r.key, r]));
+    let rolesAdded = 0;
+    for (const r of sheetRoles) {
+      if (!roleMap.has(r.key)) {
+        roleMap.set(r.key, r);
+        rolesAdded++;
+      } else {
+        const cur = roleMap.get(r.key)!;
+        roleMap.set(r.key, {
+          key: r.key,
+          label: r.label || cur.label,
+          description: r.description || cur.description
+        });
+      }
+    }
+    for (const tc of imported) {
+      const k = normalizeAuthRole(tc.meta?.authRole);
+      if (k && k !== 'default' && k !== 'none' && k !== 'guest' && k !== 'anonymous' && !roleMap.has(k)) {
+        roleMap.set(k, { key: k, label: k });
+        rolesAdded++;
+      }
+    }
+    project.settings = { ...project.settings, authRoles: Array.from(roleMap.values()) };
     project.testCases = [...(project.testCases || []), ...imported];
     project.updatedAt = Date.now();
     storage.saveWorkspace(projects, settings);
-    res.status(201).json({ success: true, importedCount: imported.length, testCases: imported });
+    res.status(201).json({
+      success: true,
+      importedCount: imported.length,
+      importedRolesCount: rolesAdded,
+      authRoles: project.settings.authRoles,
+      testCases: imported
+    });
   } catch (err) {
     res.status(400).json({
       success: false,
@@ -1331,7 +1372,122 @@ app.get('/api/auth/:projectId/roles', (req, res) => {
       roles.push(readSummary(roleName, path.join(rolesDir, file)));
     }
   }
-  res.json({ success: true, roles });
+  res.json({
+    success: true,
+    roles,
+    definedRoles: Array.isArray(project.settings.authRoles) ? project.settings.authRoles : []
+  });
+});
+
+app.post('/api/auth/:projectId/roles', requireRole('admin', 'qa'), (req, res) => {
+  const { projects, settings } = getWorkspace();
+  const project = projects.find((p) => p.id === req.params.projectId);
+  if (!project) {
+    res.status(404).json({ success: false, error: 'Project not found' });
+    return;
+  }
+  const body = req.body as { key?: string; label?: string; description?: string };
+  const key = normalizeAuthRole(body.key);
+  if (!key || key === 'default' || key === 'none' || key === 'guest' || key === 'anonymous') {
+    res.status(400).json({ success: false, error: 'Invalid role key (reserved or empty)' });
+    return;
+  }
+  const current = Array.isArray(project.settings.authRoles) ? [...project.settings.authRoles] : [];
+  if (current.some((r) => r.key === key)) {
+    res.status(409).json({ success: false, error: `Role "${key}" already exists` });
+    return;
+  }
+  const nextRole = {
+    key,
+    ...(body.label?.trim() ? { label: body.label.trim() } : {}),
+    ...(body.description?.trim() ? { description: body.description.trim() } : {})
+  };
+  project.settings = { ...project.settings, authRoles: [...current, nextRole] };
+  project.updatedAt = Date.now();
+  storage.saveWorkspace(projects, settings);
+  res.status(201).json({ success: true, role: nextRole, definedRoles: project.settings.authRoles });
+});
+
+app.put('/api/auth/:projectId/roles/:key', requireRole('admin', 'qa'), (req, res) => {
+  const { projects, settings } = getWorkspace();
+  const project = projects.find((p) => p.id === req.params.projectId);
+  if (!project) {
+    res.status(404).json({ success: false, error: 'Project not found' });
+    return;
+  }
+  const oldKey = normalizeAuthRole(req.params.key);
+  const body = req.body as { key?: string; label?: string; description?: string };
+  const newKey = body.key !== undefined ? normalizeAuthRole(body.key) : oldKey;
+  if (!newKey || newKey === 'default' || newKey === 'none' || newKey === 'guest' || newKey === 'anonymous') {
+    res.status(400).json({ success: false, error: 'Invalid role key (reserved or empty)' });
+    return;
+  }
+  const current = Array.isArray(project.settings.authRoles) ? [...project.settings.authRoles] : [];
+  const idx = current.findIndex((r) => r.key === oldKey);
+  if (idx === -1) {
+    res.status(404).json({ success: false, error: `Role "${oldKey}" not found` });
+    return;
+  }
+  if (newKey !== oldKey && current.some((r) => r.key === newKey)) {
+    res.status(409).json({ success: false, error: `Role "${newKey}" already exists` });
+    return;
+  }
+  const updated = {
+    key: newKey,
+    ...(body.label !== undefined
+      ? body.label.trim()
+        ? { label: body.label.trim() }
+        : {}
+      : current[idx].label
+        ? { label: current[idx].label }
+        : {}),
+    ...(body.description !== undefined
+      ? body.description.trim()
+        ? { description: body.description.trim() }
+        : {}
+      : current[idx].description
+        ? { description: current[idx].description }
+        : {})
+  };
+  current[idx] = updated;
+  if (newKey !== oldKey) {
+    const oldFile = getAuthSessionPath(project, oldKey);
+    const newFile = getAuthSessionPath(project, newKey);
+    if (fs.existsSync(oldFile) && !fs.existsSync(newFile)) {
+      fs.renameSync(oldFile, newFile);
+    }
+    for (const tc of project.testCases || []) {
+      if (normalizeAuthRole(tc.meta?.authRole) === oldKey) {
+        tc.meta = { ...(tc.meta || {}), authRole: newKey };
+      }
+    }
+  }
+  project.settings = { ...project.settings, authRoles: current };
+  project.updatedAt = Date.now();
+  storage.saveWorkspace(projects, settings);
+  res.json({ success: true, role: updated, definedRoles: project.settings.authRoles });
+});
+
+app.delete('/api/auth/:projectId/roles/:key', requireRole('admin', 'qa'), (req, res) => {
+  const { projects, settings } = getWorkspace();
+  const project = projects.find((p) => p.id === req.params.projectId);
+  if (!project) {
+    res.status(404).json({ success: false, error: 'Project not found' });
+    return;
+  }
+  const key = normalizeAuthRole(req.params.key);
+  const current = Array.isArray(project.settings.authRoles) ? project.settings.authRoles : [];
+  project.settings = {
+    ...project.settings,
+    authRoles: current.filter((r) => r.key !== key)
+  };
+  if (req.query.deleteSession === 'true') {
+    const sessionPath = getAuthSessionPath(project, key);
+    if (fs.existsSync(sessionPath)) fs.unlinkSync(sessionPath);
+  }
+  project.updatedAt = Date.now();
+  storage.saveWorkspace(projects, settings);
+  res.json({ success: true, definedRoles: project.settings.authRoles });
 });
 
 app.get('/api/auth/:projectId/info', (req, res) => {

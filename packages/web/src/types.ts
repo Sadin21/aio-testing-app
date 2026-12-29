@@ -67,6 +67,12 @@ export interface TestCase {
   updatedAt: number;
 }
 
+export interface AuthRoleDef {
+  key: string;
+  label?: string;
+  description?: string;
+}
+
 export interface ProjectSettings {
   headless?: boolean;
   slowMoMs?: number;
@@ -85,6 +91,7 @@ export interface ProjectSettings {
   grantGeolocation?: boolean;
   defaultLatitude?: number;
   defaultLongitude?: number;
+  authRoles?: AuthRoleDef[];
 }
 
 export interface StepResult {
@@ -107,6 +114,14 @@ export interface StepResult {
   screenshotFile?: string | null;
 }
 
+export interface SecurityFinding {
+  category: 'header' | 'cookie' | 'mixed_content' | 'leak' | 'xss';
+  severity: 'info' | 'low' | 'medium' | 'high';
+  title: string;
+  detail: string;
+  url?: string;
+}
+
 export interface RunSummary {
   runId: string;
   projectId: string;
@@ -122,6 +137,7 @@ export interface RunSummary {
   failedCount: number;
   skippedCount: number;
   videoFile?: string | null;
+  securityFindings?: SecurityFinding[];
   stepResults: StepResult[];
 }
 

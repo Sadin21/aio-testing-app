@@ -103,6 +103,12 @@ export interface TestSuite {
   updatedAt: number;
 }
 
+export interface AuthRoleDef {
+  key: string;
+  label?: string;
+  description?: string;
+}
+
 export interface ProjectSettings {
   headless?: boolean;
   slowMoMs?: number;
@@ -127,6 +133,7 @@ export interface ProjectSettings {
   grantGeolocation?: boolean;
   defaultLatitude?: number;
   defaultLongitude?: number;
+  authRoles?: AuthRoleDef[];
 }
 
 export interface Project {

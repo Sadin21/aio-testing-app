@@ -245,6 +245,16 @@ export function App() {
   const [extClients, setExtClients] = useState(0);
   const [devices, setDevices] = useState<Array<{ id: string; label: string }>>([]);
   const [authInfo, setAuthInfo] = useState<{ exists: boolean; cookieCount: number; originCount: number } | null>(null);
+  const [authRoles, setAuthRoles] = useState<Array<{ role: string; cookieCount: number; originCount: number }>>([]);
+  const [showTemplateModal, setShowTemplateModal] = useState(false);
+  const [definedAuthRoles, setDefinedAuthRoles] = useState<Array<{ key: string; label?: string; description?: string }>>([]);
+  const [newRoleKey, setNewRoleKey] = useState('');
+  const [newRoleLabel, setNewRoleLabel] = useState('');
+  const [newRoleDesc, setNewRoleDesc] = useState('');
+  const [editingRoleKey, setEditingRoleKey] = useState<string | null>(null);
+  const [editRoleKey, setEditRoleKey] = useState('');
+  const [editRoleLabel, setEditRoleLabel] = useState('');
+  const [editRoleDesc, setEditRoleDesc] = useState('');
 
   useEffect(() => {
     fetch('/api/auth/status')
@@ -310,6 +320,7 @@ export function App() {
   useEffect(() => {
     if (!activeProjectId) {
       setAuthInfo(null);
+      setAuthRoles([]);
       return;
     }
     fetch(`/api/auth/${activeProjectId}/info`)
@@ -322,6 +333,19 @@ export function App() {
         })
       )
       .catch(() => setAuthInfo(null));
+    fetch(`/api/auth/${activeProjectId}/roles`)
+      .then((r) => r.json())
+      .then((d: {
+        roles?: Array<{ role: string; cookieCount: number; originCount: number }>;
+        definedRoles?: Array<{ key: string; label?: string; description?: string }>;
+      }) => {
+        setAuthRoles(Array.isArray(d.roles) ? d.roles : []);
+        setDefinedAuthRoles(Array.isArray(d.definedRoles) ? d.definedRoles : []);
+      })
+      .catch(() => {
+        setAuthRoles([]);
+        setDefinedAuthRoles([]);
+      });
   }, [activeProjectId, lastSummary]);
 
   const handleToggleRecord = async () => {
@@ -1268,19 +1292,19 @@ export function App() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            <a
-              href={`/api/templates/test-case.xlsx${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}
-              download="template-test-case.xlsx"
-              className="flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] no-underline transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            <button
+              type="button"
+              onClick={() => setShowTemplateModal(true)}
+              className="flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
               title={
                 lang === 'id'
-                  ? 'Download template kosong Excel (template-test-case.xlsx) untuk Import Test Case'
-                  : 'Download empty Excel template (template-test-case.xlsx) for importing Test Cases'
+                  ? 'Download template Excel (Test Case atau Auth Role)'
+                  : 'Download Excel template (Test Case or Auth Role)'
               }
             >
               <FileSpreadsheet size={13} className="shrink-0 text-[var(--success)]" />
-              <span className="hidden md:inline">Template .xlsx</span>
-            </a>
+              <span className="hidden md:inline">Download Template</span>
+            </button>
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
@@ -1631,6 +1655,97 @@ export function App() {
                         </span>
                       )}
                     </div>
+                    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] px-3 py-2">
+                      <span className="text-[11.5px] font-semibold text-[var(--text-secondary)]">
+                        Auth Role:
+                      </span>
+                      <input
+                        type="text"
+                        list="aio-auth-role-list"
+                        className="!h-7 w-[170px] rounded border border-[var(--border)] bg-[var(--bg-card)] px-2 text-[12px]"
+                        placeholder="default / admin / none"
+                        value={typeof activeTestCase.meta?.authRole === 'string' ? activeTestCase.meta.authRole : ''}
+                        onChange={(e) => {
+                          const val = e.target.value.trim().toLowerCase();
+                          void updateTestCaseMeta(activeTestCase.id, {
+                            authRole: val || undefined
+                          });
+                        }}
+                      />
+                      <datalist id="aio-auth-role-list">
+                        <option value="default">default</option>
+                        <option value="none">none (tanpa login)</option>
+                        {Array.from(
+                          new Map<string, string>([
+                            ...definedAuthRoles.map((r): [string, string] => [r.key, r.label || r.key]),
+                            ...authRoles
+                              .filter((r) => r.role !== 'default')
+                              .map((r): [string, string] => [r.role, r.role])
+                          ]).entries()
+                        ).map(([k, lbl]) => (
+                          <option key={k} value={k}>
+                            {lbl}
+                          </option>
+                        ))}
+                      </datalist>
+                      <label className="checkbox-row m-0 !text-[12px]">
+                        <input
+                          type="checkbox"
+                          checked={activeTestCase.meta?.saveAuthSession === true}
+                          onChange={(e) => {
+                            void updateTestCaseMeta(activeTestCase.id, {
+                              saveAuthSession: e.target.checked
+                            }).then(() => showToast('Pengaturan AuthRole tersimpan'));
+                          }}
+                        />
+                        <span>Simpan Sesi Role</span>
+                      </label>
+                      {(() => {
+                        const curRole =
+                          typeof activeTestCase.meta?.authRole === 'string'
+                            ? activeTestCase.meta.authRole.trim().toLowerCase()
+                            : '';
+                        if (curRole === 'none' || curRole === 'guest' || curRole === 'anonymous') {
+                          return <span className="pill-info !py-0.5 !text-[10.5px]">Tanpa sesi login</span>;
+                        }
+                        if (curRole && curRole !== 'default') {
+                          const found = authRoles.find((r) => r.role === curRole);
+                          return (
+                            <span className="pill-info !py-0.5 !text-[10.5px]">
+                              {found ? `Sesi tersimpan (${found.cookieCount} cookies)` : 'Sesi belum disimpan'}
+                            </span>
+                          );
+                        }
+                        return null;
+                      })()}
+                    </div>
+                    {effectiveSummary?.securityFindings && effectiveSummary.securityFindings.length > 0 && (
+                      <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[12px]">
+                        <div className="mb-1.5 font-semibold text-amber-700 dark:text-amber-300">
+                          Security Findings ({effectiveSummary.securityFindings.length})
+                        </div>
+                        <div className="flex max-h-[140px] flex-col gap-1 overflow-auto">
+                          {effectiveSummary.securityFindings.map((f, idx) => (
+                            <div key={`${f.category}-${f.title}-${idx}`} className="text-[11.5px] leading-snug">
+                              <span
+                                className={
+                                  f.severity === 'high'
+                                    ? 'mr-1.5 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white'
+                                    : f.severity === 'medium'
+                                      ? 'mr-1.5 rounded bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold text-white'
+                                      : 'mr-1.5 rounded bg-slate-500 px-1.5 py-0.5 text-[10px] font-bold text-white'
+                                }
+                              >
+                                {f.severity.toUpperCase()}
+                              </span>
+                              <span className="mr-1 font-mono text-[10.5px] opacity-75">[{f.category}]</span>
+                              <strong>{f.title}</strong> — {f.detail}
+                              {f.url ? <span className="ml-1 font-mono text-[10.5px] opacity-70">({f.url})</span> : null}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })()}
@@ -2725,6 +2840,206 @@ tc.test('Status 200', () => expect(res.status).toBe(200));`}</pre>
                   </button>
                 </div>
               )}
+              <div className="mb-3 rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] px-3 py-2.5 text-[12px]">
+                <div className="mb-1.5 font-semibold text-[var(--text-secondary)]">
+                  Master Auth Roles (SQLite) & Multi-Role Sessions
+                </div>
+                <p className="muted mb-2 text-[11px]">
+                  Daftar role disimpan di database <code>aio-testing-app</code> (juga otomatis ter-merge saat import Excel sheet <code>Auth Roles</code> atau kolom <code>AuthRole</code>).
+                </p>
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <input
+                    className="!h-7 w-[140px] rounded border border-[var(--border)] bg-[var(--bg-card)] px-2 text-[12px]"
+                    placeholder="Key (mis. admin)"
+                    value={newRoleKey}
+                    onChange={(e) => setNewRoleKey(e.target.value)}
+                  />
+                  <input
+                    className="!h-7 w-[160px] rounded border border-[var(--border)] bg-[var(--bg-card)] px-2 text-[12px]"
+                    placeholder="Label (mis. Admin ERP)"
+                    value={newRoleLabel}
+                    onChange={(e) => setNewRoleLabel(e.target.value)}
+                  />
+                  <input
+                    className="!h-7 min-w-[180px] flex-1 rounded border border-[var(--border)] bg-[var(--bg-card)] px-2 text-[12px]"
+                    placeholder="Deskripsi (opsional)"
+                    value={newRoleDesc}
+                    onChange={(e) => setNewRoleDesc(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn primary !h-7 !px-2.5 !text-[11.5px]"
+                    onClick={() => {
+                      const k = newRoleKey.trim();
+                      if (!k) return;
+                      void fetch(`/api/auth/${activeProject.id}/roles`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', ...authHeaders },
+                        body: JSON.stringify({ key: k, label: newRoleLabel, description: newRoleDesc })
+                      })
+                        .then((r) => r.json())
+                        .then((d: { success?: boolean; error?: string; definedRoles?: Array<{ key: string; label?: string; description?: string }> }) => {
+                          if (!d.success) {
+                            showToast(d.error || 'Gagal menambah role');
+                            return;
+                          }
+                          setDefinedAuthRoles(d.definedRoles || []);
+                          setNewRoleKey('');
+                          setNewRoleLabel('');
+                          setNewRoleDesc('');
+                          showToast('Auth Role ditambahkan');
+                        });
+                    }}
+                  >
+                    Tambah Role
+                  </button>
+                </div>
+                {(() => {
+                  const allKeys = Array.from(
+                    new Set([
+                      ...definedAuthRoles.map((r) => r.key),
+                      ...authRoles.filter((r) => r.role !== 'default').map((r) => r.role)
+                    ])
+                  );
+                  if (allKeys.length === 0) {
+                    return <div className="muted text-[11.5px]">Belum ada role terdaftar.</div>;
+                  }
+                  return (
+                    <div className="flex flex-col gap-1.5">
+                      {allKeys.map((k) => {
+                        const def = definedAuthRoles.find((r) => r.key === k);
+                        const sess = authRoles.find((r) => r.role === k);
+                        const isEditing = editingRoleKey === k;
+                        return (
+                          <div
+                            key={k}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--border)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[11.5px]"
+                          >
+                            {isEditing ? (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <input
+                                  className="!h-6 w-[110px] rounded border border-[var(--border)] px-1.5 text-[11.5px]"
+                                  value={editRoleKey}
+                                  onChange={(e) => setEditRoleKey(e.target.value)}
+                                />
+                                <input
+                                  className="!h-6 w-[140px] rounded border border-[var(--border)] px-1.5 text-[11.5px]"
+                                  placeholder="Label"
+                                  value={editRoleLabel}
+                                  onChange={(e) => setEditRoleLabel(e.target.value)}
+                                />
+                                <input
+                                  className="!h-6 w-[180px] rounded border border-[var(--border)] px-1.5 text-[11.5px]"
+                                  placeholder="Deskripsi"
+                                  value={editRoleDesc}
+                                  onChange={(e) => setEditRoleDesc(e.target.value)}
+                                />
+                                <button
+                                  type="button"
+                                  className="btn primary !h-6 !px-2 !text-[11px]"
+                                  onClick={() => {
+                                    void fetch(`/api/auth/${activeProject.id}/roles/${encodeURIComponent(k)}`, {
+                                      method: 'PUT',
+                                      headers: { 'Content-Type': 'application/json', ...authHeaders },
+                                      body: JSON.stringify({
+                                        key: editRoleKey,
+                                        label: editRoleLabel,
+                                        description: editRoleDesc
+                                      })
+                                    })
+                                      .then((r) => r.json())
+                                      .then((d: { success?: boolean; error?: string; definedRoles?: Array<{ key: string; label?: string; description?: string }> }) => {
+                                        if (!d.success) {
+                                          showToast(d.error || 'Gagal mengubah role');
+                                          return;
+                                        }
+                                        setDefinedAuthRoles(d.definedRoles || []);
+                                        setEditingRoleKey(null);
+                                        showToast('Auth Role diperbarui');
+                                      });
+                                  }}
+                                >
+                                  Simpan
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn !h-6 !px-2 !text-[11px]"
+                                  onClick={() => setEditingRoleKey(null)}
+                                >
+                                  Batal
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono font-semibold">{k}</span>
+                                {def?.label && def.label !== k && <span>({def.label})</span>}
+                                {def?.description && <span className="muted">— {def.description}</span>}
+                                <span className="pill-info !py-0 !text-[10px]">
+                                  {sess ? `${sess.cookieCount} cookies` : 'Belum ada sesi'}
+                                </span>
+                              </div>
+                            )}
+                            {!isEditing && (
+                              <div className="flex items-center gap-2">
+                                {def && (
+                                  <button
+                                    type="button"
+                                    className="text-[var(--primary)] hover:underline"
+                                    onClick={() => {
+                                      setEditingRoleKey(k);
+                                      setEditRoleKey(def.key);
+                                      setEditRoleLabel(def.label || '');
+                                      setEditRoleDesc(def.description || '');
+                                    }}
+                                  >
+                                    Edit
+                                  </button>
+                                )}
+                                {sess && (
+                                  <button
+                                    type="button"
+                                    className="text-amber-600 hover:underline"
+                                    onClick={() => {
+                                      void fetch(`/api/auth/${activeProject.id}?role=${encodeURIComponent(k)}`, {
+                                        method: 'DELETE',
+                                        headers: authHeaders
+                                      }).then(() =>
+                                        setAuthRoles((prev) => prev.filter((item) => item.role !== k))
+                                      );
+                                    }}
+                                  >
+                                    Hapus Sesi
+                                  </button>
+                                )}
+                                {def && (
+                                  <button
+                                    type="button"
+                                    className="text-red-600 hover:underline"
+                                    onClick={() => {
+                                      void fetch(`/api/auth/${activeProject.id}/roles/${encodeURIComponent(k)}?deleteSession=true`, {
+                                        method: 'DELETE',
+                                        headers: authHeaders
+                                      })
+                                        .then((r) => r.json())
+                                        .then((d: { definedRoles?: Array<{ key: string; label?: string; description?: string }> }) => {
+                                          setDefinedAuthRoles(d.definedRoles || []);
+                                          setAuthRoles((prev) => prev.filter((item) => item.role !== k));
+                                          showToast('Auth Role dihapus');
+                                        });
+                                    }}
+                                  >
+                                    Hapus Role
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
 
               <h4>Nested Folders & 16-Icon Picker</h4>
               <div className="form-row">
@@ -2831,6 +3146,59 @@ tc.test('Status 200', () => expect(res.status).toBe(200));`}</pre>
           )}
         </section>
       </main>
+      {showTemplateModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setShowTemplateModal(false)}
+        >
+          <div
+            className="w-full max-w-[440px] rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-1 text-[15px] font-semibold text-[var(--text-primary)]">
+              Download Template Excel (.xlsx)
+            </div>
+            <p className="muted mb-4 text-[12px]">
+              Pilih template yang ingin diunduh:
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <a
+                href={`/api/templates/test-case.xlsx${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}
+                download="template-test-case.xlsx"
+                onClick={() => setShowTemplateModal(false)}
+                className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] px-3 py-4 text-center text-[12.5px] font-semibold text-[var(--text-primary)] no-underline transition-colors hover:border-[var(--primary)] hover:bg-[var(--bg-card)]"
+              >
+                <FileSpreadsheet size={20} className="text-[var(--success)]" />
+                <span>Template Test Case</span>
+                <span className="text-[10.5px] font-normal text-[var(--text-muted)]">
+                  template-test-case.xlsx
+                </span>
+              </a>
+              <a
+                href={`/api/templates/auth-roles.xlsx${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}
+                download="template-auth-roles.xlsx"
+                onClick={() => setShowTemplateModal(false)}
+                className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] px-3 py-4 text-center text-[12.5px] font-semibold text-[var(--text-primary)] no-underline transition-colors hover:border-[var(--primary)] hover:bg-[var(--bg-card)]"
+              >
+                <FileSpreadsheet size={20} className="text-[var(--primary)]" />
+                <span>Template Auth Role</span>
+                <span className="text-[10.5px] font-normal text-[var(--text-muted)]">
+                  template-auth-roles.xlsx
+                </span>
+              </a>
+            </div>
+            <div className="mt-4 flex justify-end">
+              <button
+                type="button"
+                className="btn !h-8 !px-3 !text-[12px]"
+                onClick={() => setShowTemplateModal(false)}
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import ExcelJS from 'exceljs';
-import type { Project, StepType, TestCase, TestStep } from '@aio-testing/shared';
+import type { AuthRoleDef, Project, StepType, TestCase, TestStep } from '@aio-testing/shared';
 
 const VALID_STEP_TYPES = new Set<string>([
   'navigate',
@@ -116,6 +116,26 @@ export async function exportProjectToXlsx(project: Project): Promise<Buffer> {
   ];
   for (const [topic, rule] of guideRows) {
     guideSheet.addRow({ topic, rule });
+  }
+
+  const rolesSheet = workbook.addWorksheet('Auth Roles');
+  rolesSheet.columns = [
+    { header: 'RoleKey', key: 'key', width: 20 },
+    { header: 'Label', key: 'label', width: 26 },
+    { header: 'Description', key: 'description', width: 48 }
+  ];
+  rolesSheet.getRow(1).fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FF0F172A' }
+  };
+  rolesSheet.getRow(1).font = { bold: true, color: { argb: 'FFF8FAFC' } };
+  for (const role of project.settings?.authRoles || []) {
+    rolesSheet.addRow({
+      key: role.key,
+      label: role.label || '',
+      description: role.description || ''
+    });
   }
 
   for (const tc of project.testCases || []) {
@@ -342,4 +362,92 @@ export async function importTestCasesFromXlsx(
   }
 
   return imported;
+}
+
+export async function importAuthRolesFromXlsx(buffer: Buffer): Promise<AuthRoleDef[]> {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buffer as unknown as ArrayBuffer);
+  const rolesSheet =
+    wb.getWorksheet('Auth Roles') ||
+    wb.worksheets.find((w) => w.name.toLowerCase().includes('role'));
+  if (!rolesSheet) return [];
+
+  const headerMap = new Map<string, number>();
+  rolesSheet.getRow(1).eachCell((cell, colNumber) => {
+    headerMap.set(cellText(cell.value).toLowerCase(), colNumber);
+  });
+  const col = (names: string[]) => {
+    for (const n of names) {
+      const idx = headerMap.get(n);
+      if (idx) return idx;
+    }
+    return undefined;
+  };
+  const keyCol = col(['rolekey', 'key', 'role', 'authrole']) || 1;
+  const labelCol = col(['label', 'name', 'displayname']) || 2;
+  const descCol = col(['description', 'desc', 'notes', 'note']) || 3;
+
+  const result: AuthRoleDef[] = [];
+  const seen = new Set<string>();
+  rolesSheet.eachRow((row, rowNumber) => {
+    if (rowNumber === 1) return;
+    const rawKey = cellText(row.getCell(keyCol).value)
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    if (!rawKey || rawKey === 'default' || rawKey === 'none' || rawKey === 'guest' || rawKey === 'anonymous') {
+      return;
+    }
+    if (seen.has(rawKey)) return;
+    seen.add(rawKey);
+    const label = cellText(row.getCell(labelCol).value).trim();
+    const description = cellText(row.getCell(descCol).value).trim();
+    result.push({
+      key: rawKey,
+      ...(label ? { label } : {}),
+      ...(description ? { description } : {})
+    });
+  });
+  return result;
+}
+
+export async function exportAuthRolesTemplateXlsx(): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'aio-testing-app';
+  workbook.created = new Date();
+
+  const rolesSheet = workbook.addWorksheet('Auth Roles');
+  rolesSheet.columns = [
+    { header: 'RoleKey', key: 'key', width: 22 },
+    { header: 'Label', key: 'label', width: 28 },
+    { header: 'Description', key: 'description', width: 48 }
+  ];
+  rolesSheet.getRow(1).fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FF0F172A' }
+  };
+  rolesSheet.getRow(1).font = { bold: true, color: { argb: 'FFF8FAFC' } };
+  rolesSheet.addRow({ key: 'admin', label: 'Admin ERP', description: 'Akses penuh semua menu' });
+  rolesSheet.addRow({ key: 'staff', label: 'Staff Operasional', description: 'Akses terbatas modul operasional' });
+  rolesSheet.addRow({ key: 'finance', label: 'Finance', description: 'Akses invoice dan pembayaran' });
+
+  const guideSheet = workbook.addWorksheet('Guide');
+  guideSheet.columns = [
+    { header: 'Topik', key: 'topic', width: 28 },
+    { header: 'Aturan', key: 'rule', width: 80 }
+  ];
+  guideSheet.getRow(1).fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FF1E293B' }
+  };
+  guideSheet.getRow(1).font = { bold: true, color: { argb: 'FFF1F5F9' } };
+  guideSheet.addRow({ topic: 'RoleKey', rule: 'Otomatis dinormalisasi ke huruf kecil & underscore (mis. "Admin ERP" -> "admin_erp").' });
+  guideSheet.addRow({ topic: 'Kata Reserved', rule: 'default, none, guest, dan anonymous diabaikan karena sudah jadi opsi bawaan sistem.' });
+  guideSheet.addRow({ topic: 'Cara Import', rule: 'Import file .xlsx ini lewat tombol Import Excel di proyek — role otomatis di-merge ke database SQLite.' });
+
+  const arrayBuffer = await workbook.xlsx.writeBuffer();
+  return Buffer.from(arrayBuffer);
 }
