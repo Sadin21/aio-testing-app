@@ -6,6 +6,8 @@ import { StepDetailCard } from './StepDetailCard';
 interface Props {
   projectId: string;
   suites: TestSuite[];
+  activeSuiteId?: string | null;
+  onSuiteFilterChange?: (suiteId: string) => void;
   testCases: TestCase[];
   runHistory: RunSummary[];
   authHeaders: Record<string, string>;
@@ -17,6 +19,8 @@ interface Props {
 export function BatchRunPanel({
   projectId,
   suites,
+  activeSuiteId,
+  onSuiteFilterChange,
   testCases,
   runHistory,
   authHeaders,
@@ -28,8 +32,14 @@ export function BatchRunPanel({
   const [showBrowser, setShowBrowser] = useState(true);
   const [running, setRunning] = useState(false);
   const [filter, setFilter] = useState<'all' | 'passed' | 'failed'>('all');
-  const [suiteFilter, setSuiteFilter] = useState<string>('all');
+  const [suiteFilter, setSuiteFilter] = useState<string>(() =>
+    activeSuiteId === '__ungrouped__' ? 'ungrouped' : activeSuiteId || 'all'
+  );
   const [selectedRun, setSelectedRun] = useState<RunSummary | null>(null);
+
+  useEffect(() => {
+    setSuiteFilter(activeSuiteId === '__ungrouped__' ? 'ungrouped' : activeSuiteId || 'all');
+  }, [activeSuiteId]);
   const [msg, setMsg] = useState<string | null>(null);
   const [progress, setProgress] = useState<{
     completed: number;
@@ -186,7 +196,11 @@ export function BatchRunPanel({
             className="!h-8 !w-auto !max-w-[190px] !text-[12px]"
             value={suiteFilter}
             disabled={running}
-            onChange={(e) => setSuiteFilter(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setSuiteFilter(next);
+              onSuiteFilterChange?.(next);
+            }}
             title="Filter & jalankan berdasarkan Test Suite"
           >
             <option value="all">Semua Suite ({testCases.length})</option>

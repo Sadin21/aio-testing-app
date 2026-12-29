@@ -12,9 +12,55 @@ import {
   TrendingUp
 } from 'lucide-react';
 import type { Project, RunSummary, TestCase } from '../types';
+import type { AppLang } from '../i18n';
+import { CustomSelect } from './CustomSelect';
+
+function InfoTooltip({ title, description, formula }: { title: string; description: string; formula?: string }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <span
+      className="relative inline-flex items-center"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <button
+        type="button"
+        aria-label={`Info ${title}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((prev) => !prev);
+        }}
+        className="inline-flex cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+      >
+        <HelpCircle size={13} />
+      </button>
+
+      {open && (
+        <div
+          className="absolute top-[calc(100%+8px)] left-1/2 z-40 w-[230px] -translate-x-1/2 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3 text-left"
+          style={{ boxShadow: 'var(--shadow-popover)' }}
+        >
+          <div className="mb-1 text-[12px] font-semibold text-[var(--text-primary)]">{title}</div>
+          <p className="m-0 text-[11.5px] leading-relaxed font-normal text-[var(--text-secondary)]">
+            {description}
+          </p>
+          {formula && (
+            <div className="mt-2 rounded-md border border-[var(--border)] bg-[var(--bg-muted)] px-2 py-1 font-mono text-[10.5px] text-[var(--text-muted)]">
+              {formula}
+            </div>
+          )}
+        </div>
+      )}
+    </span>
+  );
+}
 
 interface Props {
   project: Project;
+  activeSuiteId: string | null;
+  lang: AppLang;
+  onSelectSuite?: (suiteId: string | null) => void;
   onRefresh: () => void;
   onOpenBatchRun: () => void;
   onSelectTestCase: (tcId: string) => void;
@@ -46,23 +92,135 @@ function formatRelativeTime(timestamp: number): string {
 
 export function DashboardPanel({
   project,
+  activeSuiteId,
+  lang,
+  onSelectSuite,
   onRefresh,
   onOpenBatchRun,
   onSelectTestCase
 }: Props) {
+  const isId = lang === 'id';
   const [range, setRange] = useState<RangeKey>('90d');
+  const [scope, setScope] = useState<'suite' | 'all'>('suite');
   const [flakySearch, setFlakySearch] = useState('');
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
-  const testCases = project.testCases || [];
+  const allTestCases = project.testCases || [];
   const allRuns = project.runHistory || [];
+  const suiteIds = useMemo(() => new Set((project.suites || []).map((s) => s.id)), [project.suites]);
+  const activeSuiteName = useMemo(() => {
+    if (!activeSuiteId) return null;
+    if (activeSuiteId === '__ungrouped__') return 'Ungrouped';
+    return (project.suites || []).find((s) => s.id === activeSuiteId)?.name || null;
+  }, [project.suites, activeSuiteId]);
+
+  const useSuiteScope = scope === 'suite' && Boolean(activeSuiteId);
+
+  const scopeNoteId =
+    useSuiteScope && activeSuiteName
+      ? `Data dari suite ${activeSuiteName}.`
+      : 'Data gabungan dari semua suite.';
+  const scopeNoteEn =
+    useSuiteScope && activeSuiteName
+      ? `Data from suite ${activeSuiteName}.`
+      : 'Combined data from all suites.';
+
+  const kpiTips = isId
+    ? {
+        tracked: {
+          title: 'Tracked tests',
+          description: `${scopeNoteId} Total test case terdaftar; badge hijau menunjukkan persentase yang pernah dijalankan.`
+        },
+        passRate: {
+          title: 'Run Pass Rate',
+          description: `${scopeNoteId} Persentase run yang Passed dibanding total run pada periode terpilih.`,
+          formula: 'Passed Runs ÷ Total Runs × 100%'
+        },
+        reliability: {
+          title: 'Reliability Score',
+          description: `${scopeNoteId} Skor keandalan (0–100) dari rasio keberhasilan dan konsistensi (rendahnya flaky test).`,
+          formula: '65% Pass Rate + 35% Stabilitas'
+        },
+        duration: {
+          title: 'Avg Run Duration',
+          description: `${scopeNoteId} Rata-rata waktu eksekusi per run dalam periode yang dipilih.`,
+          formula: 'Total Durasi ÷ Total Runs'
+        },
+        allSuites: {
+          title: 'All Suites Summary',
+          description:
+            'Menampilkan seluruh Test Suite di project (termasuk yang kosong). Klik baris suite untuk pindah.'
+        },
+        mostFlaky: {
+          title: 'Most Flaky Tests',
+          description: `${scopeNoteId} Hingga 6 test case paling sering gagal. "flaky" = pernah lulus & gagal, "failed" = gagal terus.`
+        },
+        trend: {
+          title: 'Daily Run Results',
+          description: `${scopeNoteId} Jumlah run Passed (hijau) dan Failed (merah) per tanggal. Hover bar untuk melihat rincian & pass rate hari itu.`
+        },
+        slowest: {
+          title: 'Slowest Tests',
+          description: `${scopeNoteId} Hingga 6 test case dengan rata-rata durasi eksekusi paling lama. Klik baris untuk langsung membuka step-nya.`
+        }
+      }
+    : {
+        tracked: {
+          title: 'Tracked tests',
+          description: `${scopeNoteEn} Total registered test cases; the green badge shows the percentage executed.`
+        },
+        passRate: {
+          title: 'Run Pass Rate',
+          description: `${scopeNoteEn} Percentage of passed runs compared to total runs in the selected period.`,
+          formula: 'Passed Runs ÷ Total Runs × 100%'
+        },
+        reliability: {
+          title: 'Reliability Score',
+          description: `${scopeNoteEn} Reliability score (0–100) blending pass rate with consistency (low flaky rate).`,
+          formula: '65% Pass Rate + 35% Stability'
+        },
+        duration: {
+          title: 'Avg Run Duration',
+          description: `${scopeNoteEn} Average execution time per run in the selected period.`,
+          formula: 'Total Duration ÷ Total Runs'
+        },
+        allSuites: {
+          title: 'All Suites Summary',
+          description:
+            'Lists all Test Suites in the project (including empty ones). Click any suite row to switch.'
+        },
+        mostFlaky: {
+          title: 'Most Flaky Tests',
+          description: `${scopeNoteEn} Up to 6 test cases with the highest failure rates. "flaky" = mixed pass & fail, "failed" = always failing.`
+        },
+        trend: {
+          title: 'Daily Run Results',
+          description: `${scopeNoteEn} Passed (green) and Failed (red) run counts grouped by date. Hover any bar for daily pass rate details.`
+        },
+        slowest: {
+          title: 'Slowest Tests',
+          description: `${scopeNoteEn} Up to 6 test cases with the highest average duration. Click any row to open its steps.`
+        }
+      };
+
+  const testCases = useMemo(() => {
+    if (!useSuiteScope) return allTestCases;
+    return allTestCases.filter((tc) =>
+      activeSuiteId === '__ungrouped__'
+        ? !tc.suiteId || !suiteIds.has(tc.suiteId)
+        : tc.suiteId === activeSuiteId
+    );
+  }, [allTestCases, useSuiteScope, activeSuiteId, suiteIds]);
+
+  const scopedTcIds = useMemo(() => new Set(testCases.map((tc) => tc.id)), [testCases]);
 
   const filteredRuns = useMemo(() => {
-    if (range === 'all') return allRuns;
+    const bySuite = useSuiteScope ? allRuns.filter((r) => scopedTcIds.has(r.testCaseId)) : allRuns;
+    if (range === 'all') return bySuite;
     const days = range === '7d' ? 7 : range === '30d' ? 30 : 90;
     const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
-    return allRuns.filter((r) => (r.startedAt || 0) >= cutoff);
-  }, [allRuns, range]);
+    return bySuite.filter((r) => (r.startedAt || 0) >= cutoff);
+  }, [allRuns, range, useSuiteScope, scopedTcIds]);
 
   const kpis = useMemo(() => {
     const tracked = testCases.length;
@@ -101,17 +259,16 @@ export function DashboardPanel({
     };
   }, [testCases, filteredRuns]);
 
-  // Left card: Suite Summary (like Branch Summary in Gambar 2)
+  // Left card: Suite Summary (always shows all suites in project so you can switch suites)
   const latestSummary = useMemo(() => {
     const suites = project.suites || [];
-    const tcMap = new Map<string, TestCase>(testCases.map((tc) => [tc.id, tc]));
+    const tcMap = new Map<string, TestCase>(allTestCases.map((tc) => [tc.id, tc]));
     const suiteNameMap = new Map<string, string>(suites.map((s) => [s.id, s.name]));
     const grouped = new Map<
       string,
       { id: string; label: string; runs: number; passed: number; failed: number; latestAt: number; tcCount: number }
     >();
 
-    // Seed suites so empty suites are still visible
     for (const s of suites) {
       grouped.set(s.id, {
         id: s.id,
@@ -120,14 +277,21 @@ export function DashboardPanel({
         passed: 0,
         failed: 0,
         latestAt: 0,
-        tcCount: testCases.filter((tc) => tc.suiteId === s.id).length
+        tcCount: allTestCases.filter((tc) => tc.suiteId === s.id).length
       });
     }
 
-    for (const r of filteredRuns) {
+    const runsInRange =
+      range === 'all'
+        ? allRuns
+        : allRuns.filter(
+            (r) => (r.startedAt || 0) >= Date.now() - (range === '7d' ? 7 : range === '30d' ? 30 : 90) * 86400000
+          );
+
+    for (const r of runsInRange) {
       const tc = tcMap.get(r.testCaseId);
-      const key = tc?.suiteId && suiteNameMap.has(tc.suiteId) ? tc.suiteId : 'ungrouped';
-      const label = key === 'ungrouped' ? 'Ungrouped' : suiteNameMap.get(key) || 'Ungrouped';
+      const key = tc?.suiteId && suiteNameMap.has(tc.suiteId) ? tc.suiteId : '__ungrouped__';
+      const label = key === '__ungrouped__' ? 'Ungrouped' : suiteNameMap.get(key) || 'Ungrouped';
       const ts = r.finishedAt || r.startedAt || 0;
       const cur = grouped.get(key) || {
         id: key,
@@ -136,7 +300,9 @@ export function DashboardPanel({
         passed: 0,
         failed: 0,
         latestAt: 0,
-        tcCount: testCases.filter((t) => (key === 'ungrouped' ? !t.suiteId : t.suiteId === key)).length
+        tcCount: allTestCases.filter((t) =>
+          key === '__ungrouped__' ? !t.suiteId || !suiteNameMap.has(t.suiteId) : t.suiteId === key
+        ).length
       };
       cur.runs += 1;
       if (r.status === 'passed') cur.passed += 1;
@@ -146,10 +312,9 @@ export function DashboardPanel({
     }
 
     return Array.from(grouped.values())
-      .filter((g) => g.tcCount > 0 || g.runs > 0)
       .sort((a, b) => b.latestAt - a.latestAt || b.tcCount - a.tcCount)
       .slice(0, 6);
-  }, [project.suites, testCases, filteredRuns]);
+  }, [project.suites, allTestCases, allRuns, range]);
 
   // Right card: Most Flaky / Failed Tests
   const flakyTests = useMemo(() => {
@@ -179,61 +344,53 @@ export function DashboardPanel({
       .slice(0, 6);
   }, [testCases, filteredRuns, flakySearch]);
 
-  // Bottom chart: Pass / Fail Trend (chronological buckets of recent runs)
-  const trendData = useMemo(() => {
+  // Bottom-left chart: Daily Run Results (stacked Passed/Failed bars per calendar day)
+  const dailyData = useMemo(() => {
+    const byDay = new Map<string, { dateKey: string; label: string; passed: number; failed: number; total: number }>();
     const sorted = [...filteredRuns].sort((a, b) => (a.startedAt || 0) - (b.startedAt || 0));
-    if (sorted.length === 0) return [];
-    const maxPoints = 15;
-    const slice = sorted.slice(-Math.min(sorted.length, 150));
-    const bucketSize = Math.max(1, Math.ceil(slice.length / maxPoints));
-    const buckets: Array<{ label: string; passed: number; failed: number; total: number }> = [];
-
-    for (let i = 0; i < slice.length; i += bucketSize) {
-      const chunk = slice.slice(i, i + bucketSize);
-      const passed = chunk.filter((r) => r.status === 'passed').length;
-      const failed = chunk.length - passed;
-      buckets.push({
-        label: `#${buckets.length + 1}`,
-        passed,
-        failed,
-        total: chunk.length
-      });
+    const locale = isId ? 'id-ID' : 'en-US';
+    for (const r of sorted) {
+      const ts = r.startedAt || r.finishedAt || 0;
+      if (!ts) continue;
+      const d = new Date(ts);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const label = d.toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+      const cur = byDay.get(key) || { dateKey: key, label, passed: 0, failed: 0, total: 0 };
+      cur.total += 1;
+      if (r.status === 'passed') cur.passed += 1;
+      else cur.failed += 1;
+      byDay.set(key, cur);
     }
-    return buckets;
-  }, [filteredRuns]);
+    return Array.from(byDay.values()).slice(-14);
+  }, [filteredRuns, isId]);
 
-  const greeting = useMemo(() => {
-    const hour = new Date().getHours();
-    if (hour < 12) return 'Good morning';
-    if (hour < 18) return 'Good afternoon';
-    return 'Good evening';
-  }, []);
+  // Bottom-right card: Slowest Tests (avg duration per TC)
+  const slowestTests = useMemo(() => {
+    const tcMap = new Map<string, TestCase>(testCases.map((tc) => [tc.id, tc]));
+    const stats = new Map<string, { tcId: string; label: string; totalMs: number; count: number }>();
+    for (const r of filteredRuns) {
+      const tc = tcMap.get(r.testCaseId);
+      const label = tc ? `${tc.scenarioCode || 'TC'} — ${tc.name}` : r.scenarioName || r.testCaseId;
+      const cur = stats.get(r.testCaseId) || { tcId: r.testCaseId, label, totalMs: 0, count: 0 };
+      cur.totalMs += r.durationMs || 0;
+      cur.count += 1;
+      stats.set(r.testCaseId, cur);
+    }
+    return Array.from(stats.values())
+      .map((s) => ({
+        tcId: s.tcId,
+        label: s.label,
+        avgMs: s.count > 0 ? s.totalMs / s.count : 0,
+        runs: s.count
+      }))
+      .sort((a, b) => b.avgMs - a.avgMs)
+      .slice(0, 6);
+  }, [testCases, filteredRuns]);
 
-  // SVG chart dimensions
-  const chartW = 920;
-  const chartH = 220;
-  const padL = 44;
-  const padR = 20;
-  const padT = 18;
-  const padB = 30;
-  const innerW = chartW - padL - padR;
-  const innerH = chartH - padT - padB;
-  const maxVal = Math.max(4, ...trendData.map((d) => Math.max(d.passed, d.failed, d.total)));
-  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => Math.round(maxVal * t));
-
-  const xAt = (i: number) =>
-    trendData.length <= 1 ? padL + innerW / 2 : padL + (i / (trendData.length - 1)) * innerW;
-  const yAt = (v: number) => padT + innerH - (v / maxVal) * innerH;
-
-  const passLinePath = trendData
-    .map((d, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i).toFixed(1)} ${yAt(d.passed).toFixed(1)}`)
-    .join(' ');
-  const passAreaPath =
-    trendData.length > 0
-      ? `${passLinePath} L ${xAt(trendData.length - 1).toFixed(1)} ${(padT + innerH).toFixed(1)} L ${xAt(0).toFixed(1)} ${(padT + innerH).toFixed(1)} Z`
-      : '';
-
-  const hovered = hoveredIdx !== null ? trendData[hoveredIdx] : null;
+  const maxDailyTotal = Math.max(1, ...dailyData.map((d) => d.total));
+  const maxSlowMs = Math.max(1, ...slowestTests.map((t) => t.avgMs));
+  const hovered = hoveredIdx !== null ? dailyData[hoveredIdx] : null;
+  const headingTitle = useSuiteScope && activeSuiteName ? activeSuiteName : project.name;
 
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-5">
@@ -241,24 +398,52 @@ export function DashboardPanel({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="m-0 text-[22px] font-semibold tracking-tight text-[var(--text-primary)]">
-            {greeting}, QA Team
+            {headingTitle}
           </h1>
           <p className="mt-1 mb-0 text-[13px] text-[var(--text-muted)]">
-            Here&apos;s your test health overview for <strong className="font-medium text-[var(--text-secondary)]">{project.name}</strong>
+            Test health overview · {useSuiteScope && activeSuiteName ? project.name : 'All suites'}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <select
+        <div className="flex flex-wrap items-center gap-2">
+          {activeSuiteName && (
+            <div className="flex items-center rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] p-0.5">
+              <button
+                type="button"
+                onClick={() => setScope('suite')}
+                className={`cursor-pointer rounded-md border-0 px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                  scope === 'suite'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                    : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {isId ? 'Suite Ini' : 'This Suite'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setScope('all')}
+                className={`cursor-pointer rounded-md border-0 px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                  scope === 'all'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                    : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {isId ? 'Semua Suite' : 'All Suites'}
+              </button>
+            </div>
+          )}
+          <CustomSelect
             value={range}
-            onChange={(e) => setRange(e.target.value as RangeKey)}
-            className="!h-9 !w-auto !rounded-lg !px-3 !text-[12.5px] !font-medium"
-          >
-            <option value="7d">Last 7 days</option>
-            <option value="30d">Last 30 days</option>
-            <option value="90d">Last 90 days</option>
-            <option value="all">All time</option>
-          </select>
+            onChange={(val) => setRange(val as RangeKey)}
+            align="right"
+            className="w-[132px]"
+            options={[
+              { value: '7d', label: 'Last 7 days' },
+              { value: '30d', label: 'Last 30 days' },
+              { value: '90d', label: 'Last 90 days' },
+              { value: 'all', label: 'All time' }
+            ]}
+          />
           <button type="button" className="btn !h-9 !px-3" onClick={onRefresh}>
             <RefreshCw size={13} /> Refresh
           </button>
@@ -271,7 +456,7 @@ export function DashboardPanel({
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--text-secondary)]">
               Tracked tests
-              <HelpCircle size={13} className="text-[var(--text-muted)]" />
+              <InfoTooltip {...kpiTips.tracked} />
             </span>
             <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
               <FileCheck2 size={15} />
@@ -291,7 +476,7 @@ export function DashboardPanel({
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--text-secondary)]">
               Run Pass Rate
-              <HelpCircle size={13} className="text-[var(--text-muted)]" />
+              <InfoTooltip {...kpiTips.passRate} />
             </span>
             <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
               <Activity size={15} />
@@ -312,7 +497,7 @@ export function DashboardPanel({
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--text-secondary)]">
               Reliability Score
-              <HelpCircle size={13} className="text-[var(--text-muted)]" />
+              <InfoTooltip {...kpiTips.reliability} />
             </span>
             <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
               <Gauge size={15} />
@@ -332,7 +517,7 @@ export function DashboardPanel({
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--text-secondary)]">
               Avg Run Duration
-              <HelpCircle size={13} className="text-[var(--text-muted)]" />
+              <InfoTooltip {...kpiTips.duration} />
             </span>
             <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
               <Clock size={15} />
@@ -352,8 +537,9 @@ export function DashboardPanel({
         {/* Left: Latest Runs Summary */}
         <div className="card flex flex-col !p-5">
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="!m-0 text-[15px] font-semibold text-[var(--text-primary)]">
-              Suite Summary
+            <h3 className="!m-0 flex items-center gap-1.5 text-[15px] font-semibold text-[var(--text-primary)]">
+              All Suites Summary
+              <InfoTooltip {...kpiTips.allSuites} />
             </h3>
             <button
               type="button"
@@ -377,8 +563,17 @@ export function DashboardPanel({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={onOpenBatchRun}
-                    className="flex w-full cursor-pointer items-center justify-between gap-3 border-0 bg-transparent py-3 text-left transition-colors hover:bg-[var(--bg-canvas)]"
+                    onClick={() => {
+                      if (onSelectSuite) {
+                        onSelectSuite(item.id);
+                        setScope('suite');
+                      } else {
+                        onOpenBatchRun();
+                      }
+                    }}
+                    className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border-0 px-2 py-3 text-left transition-colors hover:bg-[var(--bg-canvas)] ${
+                      useSuiteScope && activeSuiteId === item.id ? 'bg-[var(--bg-subtle)]' : 'bg-transparent'
+                    }`}
                   >
                     <div className="flex min-w-0 items-start gap-2.5">
                       <GitBranch size={14} className="mt-0.5 shrink-0 text-[var(--text-muted)]" />
@@ -415,8 +610,9 @@ export function DashboardPanel({
         <div className="card flex flex-col !p-5">
           <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h3 className="!m-0 text-[15px] font-semibold text-[var(--text-primary)]">
+              <h3 className="!m-0 flex items-center gap-1.5 text-[15px] font-semibold text-[var(--text-primary)]">
                 Most Flaky Tests
+                <InfoTooltip {...kpiTips.mostFlaky} />
               </h3>
               <p className="mt-0.5 mb-0 text-[11.5px] text-[var(--text-muted)]">
                 {flakyTests.length} tests · {filteredRuns.filter((r) => r.status !== 'passed').length} failed incidents
@@ -467,176 +663,182 @@ export function DashboardPanel({
         </div>
       </div>
 
-      {/* Bottom Full-Width Card: Pass / Fail Trend (Pure SVG) */}
-      <div className="card !p-5">
-        <div className="mb-4">
-          <h3 className="!m-0 text-[15px] font-semibold text-[var(--text-primary)]">
-            Pass / Fail Trend
-          </h3>
-          <p className="mt-0.5 mb-0 text-[12px] text-[var(--text-muted)]">
-            Passed and failed test counts across recent runs
-          </p>
-        </div>
-
-        {trendData.length === 0 ? (
-          <div className="flex h-[200px] items-center justify-center rounded-lg border border-dashed border-[var(--border)] bg-[var(--bg-canvas)] text-[12.5px] text-[var(--text-muted)]">
-            Jalankan test case atau batch run untuk melihat grafik tren Pass / Fail.
+      {/* Bottom Row: Daily Run Results (Stacked Bar) + Slowest Tests */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {/* Left: Daily Run Results */}
+        <div className="card flex flex-col !p-5">
+          <div className="mb-4 flex items-start justify-between gap-2">
+            <div>
+              <h3 className="!m-0 flex items-center gap-1.5 text-[15px] font-semibold text-[var(--text-primary)]">
+                Daily Run Results
+                <InfoTooltip {...kpiTips.trend} />
+              </h3>
+              <p className="mt-0.5 mb-0 text-[12px] text-[var(--text-muted)]">
+                {isId ? 'Jumlah Passed & Failed per tanggal' : 'Passed & Failed run counts per day'}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-3 text-[11.5px] text-[var(--text-muted)]">
+              <span className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-xs bg-[#10b981]" />
+                Passed
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-xs bg-[#ef4444]" />
+                Failed
+              </span>
+            </div>
           </div>
-        ) : (
-          <div className="relative w-full overflow-x-auto">
-            <svg
-              viewBox={`0 0 ${chartW} ${chartH}`}
-              className="block h-[220px] w-full min-w-[540px]"
+
+          {dailyData.length === 0 ? (
+            <div className="flex h-[200px] items-center justify-center rounded-lg border border-dashed border-[var(--border)] bg-[var(--bg-canvas)] text-[12.5px] text-[var(--text-muted)]">
+              {isId
+                ? 'Jalankan test case untuk melihat hasil harian.'
+                : 'Run test cases to see daily results.'}
+            </div>
+          ) : (
+            <div
+              className="relative flex h-[210px] items-end gap-2 border-b border-[var(--border)] px-2 pt-8 pb-2"
               onMouseLeave={() => setHoveredIdx(null)}
             >
-              <defs>
-                <linearGradient id="aioPassGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#10b981" stopOpacity="0.24" />
-                  <stop offset="100%" stopColor="#10b981" stopOpacity="0.01" />
-                </linearGradient>
-              </defs>
+              {/* Subtle horizontal reference lines */}
+              <div className="pointer-events-none absolute inset-x-0 top-8 bottom-7 flex flex-col justify-between">
+                <div className="border-t border-dashed border-[var(--border)]" />
+                <div className="border-t border-dashed border-[var(--border)]" />
+                <div className="border-t border-dashed border-[var(--border)]" />
+              </div>
 
-              {/* Horizontal gridlines + Y labels */}
-              {yTicks.map((tick) => {
-                const y = yAt(tick);
-                return (
-                  <g key={tick}>
-                    <line
-                      x1={padL}
-                      x2={chartW - padR}
-                      y1={y}
-                      y2={y}
-                      stroke="var(--border)"
-                      strokeWidth="1"
-                    />
-                    <text
-                      x={padL - 8}
-                      y={y + 4}
-                      textAnchor="end"
-                      fill="var(--text-muted)"
-                      fontSize="11"
-                    >
-                      {tick}
-                    </text>
-                  </g>
-                );
-              })}
-
-              {/* Area + line */}
-              <path d={passAreaPath} fill="url(#aioPassGrad)" />
-              <path
-                d={passLinePath}
-                fill="none"
-                stroke="#059669"
-                strokeWidth="2"
-                strokeLinejoin="round"
-              />
-
-              {/* Hover crosshair */}
-              {hoveredIdx !== null && (
-                <line
-                  x1={xAt(hoveredIdx)}
-                  x2={xAt(hoveredIdx)}
-                  y1={padT}
-                  y2={padT + innerH}
-                  stroke="var(--border-strong)"
-                  strokeWidth="1"
-                />
-              )}
-
-              {/* Data points + hit targets + X labels */}
-              {trendData.map((d, i) => {
-                const cx = xAt(i);
-                const cyPass = yAt(d.passed);
-                const cyFail = yAt(d.failed);
+              {dailyData.map((d, i) => {
+                const totalH = (d.total / maxDailyTotal) * 145;
+                const passH = d.total > 0 ? (d.passed / d.total) * totalH : 0;
+                const failH = d.total > 0 ? (d.failed / d.total) * totalH : 0;
                 const isHover = hoveredIdx === i;
                 return (
-                  <g key={d.label} onMouseEnter={() => setHoveredIdx(i)}>
-                    <rect
-                      x={cx - innerW / Math.max(trendData.length, 1) / 2}
-                      y={padT}
-                      width={innerW / Math.max(trendData.length, 1)}
-                      height={innerH + padB}
-                      fill="transparent"
-                      style={{ cursor: 'crosshair' }}
-                    />
-                    {isHover && (
-                      <>
-                        <circle
-                          cx={cx}
-                          cy={cyPass}
-                          r="4.5"
-                          fill="#10b981"
-                          stroke="var(--bg-surface)"
-                          strokeWidth="2"
-                        />
-                        <circle
-                          cx={cx}
-                          cy={cyFail}
-                          r="4.5"
-                          fill="#ef4444"
-                          stroke="var(--bg-surface)"
-                          strokeWidth="2"
-                        />
-                      </>
-                    )}
-                    <text
-                      x={cx}
-                      y={chartH - 8}
-                      textAnchor="middle"
-                      fill="var(--text-muted)"
-                      fontSize="11"
+                  <div
+                    key={d.dateKey}
+                    className="relative z-10 flex flex-1 flex-col items-center justify-end gap-1.5"
+                    onMouseEnter={() => setHoveredIdx(i)}
+                  >
+                    <div
+                      className={`flex w-full max-w-[38px] flex-col overflow-hidden rounded-t-md transition-opacity ${
+                        hoveredIdx !== null && !isHover ? 'opacity-55' : 'opacity-100'
+                      }`}
                     >
+                      {failH > 0 && (
+                        <div className="w-full bg-[#ef4444]" style={{ height: `${Math.max(4, failH)}px` }} />
+                      )}
+                      {passH > 0 && (
+                        <div className="w-full bg-[#10b981]" style={{ height: `${Math.max(4, passH)}px` }} />
+                      )}
+                    </div>
+                    <span className="whitespace-nowrap text-[10.5px] font-medium text-[var(--text-muted)]">
                       {d.label}
-                    </text>
-                  </g>
+                    </span>
+                  </div>
                 );
               })}
-            </svg>
 
-            {/* Floating white tooltip */}
-            {hovered && hoveredIdx !== null && (
-              <div
-                className="pointer-events-none absolute top-3 z-10 w-[168px] rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3 text-[12px]"
-                style={{
-                  boxShadow: 'var(--shadow-popover)',
-                  left:
-                    hoveredIdx > trendData.length / 2
-                      ? `calc(${((xAt(hoveredIdx) / chartW) * 100).toFixed(1)}% - 180px)`
-                      : `calc(${((xAt(hoveredIdx) / chartW) * 100).toFixed(1)}% + 14px)`
-                }}
-              >
-                <div className="mb-2 font-semibold text-[var(--text-primary)]">
-                  Run {hovered.label}
+              {hovered && hoveredIdx !== null && (
+                <div
+                  className="pointer-events-none absolute top-0 z-20 w-[166px] rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-2.5 text-[12px]"
+                  style={{
+                    boxShadow: 'var(--shadow-popover)',
+                    left:
+                      dailyData.length > 1 && hoveredIdx >= dailyData.length / 2
+                        ? 'auto'
+                        : '12px',
+                    right:
+                      dailyData.length > 1 && hoveredIdx >= dailyData.length / 2
+                        ? '12px'
+                        : 'auto'
+                  }}
+                >
+                  <div className="mb-1.5 font-semibold text-[var(--text-primary)]">
+                    {hovered.label}
+                  </div>
+                  <div className="flex items-center justify-between py-0.5">
+                    <span className="flex items-center gap-1.5 text-[var(--text-secondary)]">
+                      <span className="h-2 w-2 rounded-full bg-[#10b981]" /> Passed
+                    </span>
+                    <span className="font-semibold tabular-nums text-[var(--text-primary)]">
+                      {hovered.passed}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between py-0.5">
+                    <span className="flex items-center gap-1.5 text-[var(--text-secondary)]">
+                      <span className="h-2 w-2 rounded-full bg-[#ef4444]" /> Failed
+                    </span>
+                    <span className="font-semibold tabular-nums text-[var(--text-primary)]">
+                      {hovered.failed}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between border-t border-[var(--border)] pt-1 text-[11.5px]">
+                    <span className="text-[var(--text-muted)]">
+                      Total ({hovered.total > 0 ? Math.round((hovered.passed / hovered.total) * 100) : 0}%)
+                    </span>
+                    <span className="font-semibold tabular-nums text-[var(--text-primary)]">
+                      {hovered.total}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-center justify-between py-0.5">
-                  <span className="flex items-center gap-1.5 text-[var(--text-secondary)]">
-                    <span className="h-2 w-2 rounded-full bg-[#10b981]" />
-                    Passed
-                  </span>
-                  <span className="font-semibold tabular-nums text-[var(--text-primary)]">
-                    {hovered.passed}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between py-0.5">
-                  <span className="flex items-center gap-1.5 text-[var(--text-secondary)]">
-                    <span className="h-2 w-2 rounded-full bg-[#ef4444]" />
-                    Failed
-                  </span>
-                  <span className="font-semibold tabular-nums text-[var(--text-primary)]">
-                    {hovered.failed}
-                  </span>
-                </div>
-                <div className="mt-1.5 flex items-center justify-between border-t border-[var(--border)] pt-1.5">
-                  <span className="text-[var(--text-muted)]">Total</span>
-                  <span className="font-semibold tabular-nums text-[var(--text-primary)]">
-                    {hovered.total}
-                  </span>
-                </div>
-              </div>
-            )}
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Right: Slowest Tests */}
+        <div className="card flex flex-col !p-5">
+          <div className="mb-3">
+            <h3 className="!m-0 flex items-center gap-1.5 text-[15px] font-semibold text-[var(--text-primary)]">
+              Slowest Tests
+              <InfoTooltip {...kpiTips.slowest} />
+            </h3>
+            <p className="mt-0.5 mb-0 text-[12px] text-[var(--text-muted)]">
+              {isId
+                ? 'Rata-rata durasi eksekusi paling lama'
+                : 'Highest average execution duration'}
+            </p>
           </div>
-        )}
+
+          {slowestTests.length === 0 ? (
+            <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-[var(--border)] bg-[var(--bg-canvas)] py-10 text-[12.5px] text-[var(--text-muted)]">
+              {isId ? 'Belum ada data durasi run.' : 'No run duration data yet.'}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {slowestTests.map((t, idx) => {
+                const widthPct = Math.max(4, Math.round((t.avgMs / maxSlowMs) * 100));
+                return (
+                  <button
+                    key={t.tcId}
+                    type="button"
+                    onClick={() => onSelectTestCase(t.tcId)}
+                    className="group w-full cursor-pointer rounded-lg border-0 bg-transparent p-1.5 text-left transition-colors hover:bg-[var(--bg-canvas)]"
+                  >
+                    <div className="mb-1 flex items-center justify-between gap-2 text-[12.5px]">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="w-4 shrink-0 text-[11.5px] tabular-nums text-[var(--text-muted)]">
+                          {idx + 1}
+                        </span>
+                        <span className="truncate font-medium text-[var(--text-primary)]">
+                          {t.label}
+                        </span>
+                      </span>
+                      <span className="shrink-0 font-mono text-[12px] font-semibold tabular-nums text-[var(--text-secondary)]">
+                        {t.avgMs >= 1000 ? `${(t.avgMs / 1000).toFixed(1)}s` : `${Math.round(t.avgMs)}ms`}
+                      </span>
+                    </div>
+                    <div className="ml-6 h-1.5 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                      <div
+                        className="h-full rounded-full bg-[var(--warn-solid)] transition-all duration-300"
+                        style={{ width: `${widthPct}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

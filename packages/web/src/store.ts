@@ -12,6 +12,7 @@ import type {
 interface WorkspaceState {
   projects: Project[];
   activeProjectId: string | null;
+  activeSuiteId: string | null;
   activeTestCaseId: string | null;
   dbStats: DbStats | null;
   loading: boolean;
@@ -25,6 +26,7 @@ interface WorkspaceState {
   loadWorkspace: () => Promise<void>;
   saveWorkspace: (projects: Project[]) => Promise<void>;
   setActiveProject: (id: string) => void;
+  setActiveSuite: (suiteId: string | null) => void;
   setActiveTestCase: (id: string) => void;
   createProject: (name: string, baseUrl: string) => Promise<void>;
   renameProject: (projectId: string, name: string) => Promise<void>;
@@ -59,6 +61,7 @@ function getAuthHeaders(): Record<string, string> {
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   projects: [],
   activeProjectId: null,
+  activeSuiteId: null,
   activeTestCaseId: null,
   dbStats: null,
   loading: false,
@@ -81,11 +84,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const statsData = (await statsRes.json()) as { stats?: DbStats };
       const projects = ws.projects || [];
       const firstProj = projects[0] || null;
-      const firstTc = firstProj?.testCases?.[0] || null;
+      const curProjId = get().activeProjectId || firstProj?.id || null;
+      const curProj = projects.find((p) => p.id === curProjId) || firstProj;
+      const curTcId = get().activeTestCaseId ?? curProj?.testCases?.[0]?.id ?? null;
+      const curTc = curProj?.testCases?.find((tc) => tc.id === curTcId) || null;
+      const curSuiteId =
+        get().activeSuiteId ||
+        curTc?.suiteId ||
+        curProj?.suites?.[0]?.id ||
+        (curProj && curProj.testCases.length > 0 ? '__ungrouped__' : null);
       set({
         projects,
-        activeProjectId: get().activeProjectId || firstProj?.id || null,
-        activeTestCaseId: get().activeTestCaseId || firstTc?.id || null,
+        activeProjectId: curProjId,
+        activeSuiteId: curSuiteId,
+        activeTestCaseId: curTcId,
         dbStats: statsData.stats || null,
         loading: false
       });
@@ -118,16 +130,52 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   setActiveProject: (id) => {
     const proj = get().projects.find((p) => p.id === id);
+    const firstSuiteId =
+      proj?.suites?.[0]?.id ||
+      (proj && proj.testCases.length > 0 ? '__ungrouped__' : null);
+    const firstTc = proj?.testCases?.find((tc) =>
+      firstSuiteId === '__ungrouped__' ? !tc.suiteId : tc.suiteId === firstSuiteId
+    ) || proj?.testCases?.[0] || null;
     set({
       activeProjectId: id,
-      activeTestCaseId: proj?.testCases?.[0]?.id || null,
+      activeSuiteId: firstSuiteId,
+      activeTestCaseId: firstTc?.id || null,
+      liveResults: [],
+      lastSummary: null
+    });
+  },
+
+  setActiveSuite: (suiteId) => {
+    const proj = get().projects.find((p) => p.id === get().activeProjectId);
+    if (!proj) {
+      set({ activeSuiteId: suiteId, activeTestCaseId: null, liveResults: [], lastSummary: null });
+      return;
+    }
+    const suiteIds = new Set((proj.suites || []).map((s) => s.id));
+    const matchesSuite = (tc: TestCase) =>
+      suiteId === '__ungrouped__'
+        ? !tc.suiteId || !suiteIds.has(tc.suiteId)
+        : tc.suiteId === suiteId;
+    const curTc = proj.testCases.find((tc) => tc.id === get().activeTestCaseId);
+    const nextTc = curTc && matchesSuite(curTc) ? curTc : proj.testCases.find(matchesSuite) || null;
+    set({
+      activeSuiteId: suiteId,
+      activeTestCaseId: nextTc?.id || null,
       liveResults: [],
       lastSummary: null
     });
   },
 
   setActiveTestCase: (id) => {
-    set({ activeTestCaseId: id, liveResults: [], lastSummary: null });
+    const proj = get().projects.find((p) => p.id === get().activeProjectId);
+    const tc = proj?.testCases?.find((t) => t.id === id);
+    const suiteIds = new Set((proj?.suites || []).map((s) => s.id));
+    const nextSuiteId = tc
+      ? tc.suiteId && suiteIds.has(tc.suiteId)
+        ? tc.suiteId
+        : '__ungrouped__'
+      : get().activeSuiteId;
+    set({ activeTestCaseId: id, activeSuiteId: nextSuiteId, liveResults: [], lastSummary: null });
   },
 
   createProject: async (name, baseUrl) => {
@@ -227,7 +275,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       p.id === projId ? { ...p, testCases: [...p.testCases, tc], updatedAt: now } : p
     );
     await get().saveWorkspace(next);
-    set({ activeTestCaseId: tcId });
+    set({ activeTestCaseId: tcId, activeSuiteId: suiteId ?? '__ungrouped__' });
   },
 
   renameTestCase: async (testCaseId, name) => {
@@ -310,6 +358,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         : p
     );
     await get().saveWorkspace(next);
+    set({
+      activeSuiteId: suiteId,
+      activeTestCaseId: assignTestCaseIds && assignTestCaseIds.length > 0 ? assignTestCaseIds[0] : null,
+      liveResults: [],
+      lastSummary: null
+    });
   },
 
   renameSuite: async (suiteId, name) => {
@@ -348,6 +402,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         : p
     );
     await get().saveWorkspace(next);
+    if (get().activeSuiteId === suiteId) {
+      set({ activeSuiteId: '__ungrouped__' });
+    }
   },
 
   assignTestCaseSuite: async (testCaseId, suiteId) => {

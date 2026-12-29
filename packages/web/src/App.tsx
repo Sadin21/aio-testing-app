@@ -31,7 +31,8 @@ import {
   FolderPlus,
   ChevronRight,
   ChevronDown,
-  Pencil
+  Pencil,
+  GripVertical
 } from 'lucide-react';
 import { useWorkspaceStore } from './store';
 import type { BrowserType, ExploratoryStatus, StepType, TestStep } from './types';
@@ -45,6 +46,7 @@ import { StepDetailCard } from './components/StepDetailCard';
 import { DashboardPanel } from './components/DashboardPanel';
 import { SearchCommandModal, type AppTab } from './components/SearchCommandModal';
 import { InlineEditableText } from './components/InlineEditableText';
+import { CustomSelect } from './components/CustomSelect';
 import { APP_LANGUAGES, FOLDER_ICONS, getUiStrings, isRtlLang, type AppLang } from './i18n';
 
 const STEP_TYPES: StepType[] = [
@@ -75,6 +77,7 @@ export function App() {
   const {
     projects,
     activeProjectId,
+    activeSuiteId,
     activeTestCaseId,
     dbStats,
     running,
@@ -84,6 +87,7 @@ export function App() {
     error,
     loadWorkspace,
     setActiveProject,
+    setActiveSuite,
     setActiveTestCase,
     createProject,
     renameProject,
@@ -116,10 +120,9 @@ export function App() {
   });
   const [searchOpen, setSearchOpen] = useState(false);
   const [showNewProjForm, setShowNewProjForm] = useState(false);
-  const [showNewSuiteForm, setShowNewSuiteForm] = useState(false);
-  const [newSuiteName, setNewSuiteName] = useState('');
+  const [suiteQuery, setSuiteQuery] = useState('');
+  const [tcQueryBySuite, setTcQueryBySuite] = useState<Record<string, string>>({});
   const [collapsedSuites, setCollapsedSuites] = useState<Set<string>>(new Set());
-  const [targetSuiteIdForNewTc, setTargetSuiteIdForNewTc] = useState<string>('');
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -324,14 +327,24 @@ export function App() {
     void updateSteps(activeTestCase.id, next);
   };
 
-  const handleMoveStep = (index: number, delta: number) => {
-    if (!activeTestCase) return;
-    const target = index + delta;
-    if (target < 0 || target >= activeTestCase.steps.length) return;
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [dragStepIdx, setDragStepIdx] = useState<number | null>(null);
+  const [dragOverStepIdx, setDragOverStepIdx] = useState<number | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    window.setTimeout(() => {
+      setToastMsg((cur) => (cur === msg ? null : cur));
+    }, 2200);
+  };
+
+  const handleReorderSteps = (fromIdx: number, toIdx: number) => {
+    if (!activeTestCase || fromIdx === toIdx) return;
+    if (toIdx < 0 || toIdx >= activeTestCase.steps.length) return;
     const copy = [...activeTestCase.steps];
-    const [item] = copy.splice(index, 1);
-    copy.splice(target, 0, item);
-    void updateSteps(activeTestCase.id, copy);
+    const [item] = copy.splice(fromIdx, 1);
+    copy.splice(toIdx, 0, item);
+    void updateSteps(activeTestCase.id, copy).then(() => showToast('Data tersimpan'));
   };
 
   const handleDeleteStep = (stepId: string) => {
@@ -344,7 +357,7 @@ export function App() {
     void updateSteps(
       activeTestCase.id,
       activeTestCase.steps.filter((s) => s.id !== stepId)
-    );
+    ).then(() => showToast('Data tersimpan'));
   };
 
   const handleBulkDeleteSteps = () => {
@@ -352,7 +365,7 @@ export function App() {
     void updateSteps(
       activeTestCase.id,
       activeTestCase.steps.filter((s) => !selectedStepIds.has(s.id))
-    );
+    ).then(() => showToast('Data tersimpan'));
     setSelectedStepIds(new Set());
   };
 
@@ -548,6 +561,17 @@ export function App() {
         onSelectTestCase={(id) => setActiveTestCase(id)}
         onSelectTab={(nextTab) => setTab(nextTab)}
       />
+      {toastMsg && (
+        <div
+          className="fixed top-6 left-1/2 z-[9999] flex -translate-x-1/2 items-center gap-2.5 rounded-2xl border border-[var(--success-border)] bg-[var(--bg-surface)] px-5 py-3 text-[14px] font-semibold text-[var(--text-primary)]"
+          style={{ boxShadow: 'var(--shadow-popover)' }}
+          role="status"
+          aria-live="polite"
+        >
+          <CheckCircle2 size={18} className="shrink-0 text-[var(--success)]" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
       {showTour && (
         <AppTour
           onClose={() => {
@@ -665,6 +689,7 @@ export function App() {
 
           {activeProject && (
             <div className="flex min-h-0 flex-1 flex-col">
+              {/* Outer Section: TEST SUITES */}
               <div className="mb-2 flex items-center justify-between gap-2 px-1">
                 <label className="section-title !m-0 inline-flex cursor-pointer items-center gap-1.5">
                   <input
@@ -681,30 +706,22 @@ export function App() {
                       }
                     }}
                   />
-                  <span>{t.testCases} ({activeProject.testCases.length})</span>
+                  <span>
+                    Test Suites ({(activeProject.suites || []).length})
+                  </span>
                 </label>
-                <div className="flex items-center gap-1">
+                {selectedTcIds.size > 0 && (
                   <button
-                    type="button"
-                    className="icon-btn !p-1"
-                    title="Buat Test Suite baru"
-                    onClick={() => setShowNewSuiteForm((prev) => !prev)}
+                    className="btn danger !h-6 !px-2 !text-[10.5px]"
+                    title={`Hapus ${selectedTcIds.size} test case terpilih`}
+                    onClick={() => {
+                      void deleteTestCases(Array.from(selectedTcIds));
+                      setSelectedTcIds(new Set());
+                    }}
                   >
-                    <FolderPlus size={13} />
+                    <Trash2 size={11} /> {selectedTcIds.size}
                   </button>
-                  {selectedTcIds.size > 0 && (
-                    <button
-                      className="btn danger !h-6 !px-2 !text-[10.5px]"
-                      title={`Hapus ${selectedTcIds.size} test case terpilih`}
-                      onClick={() => {
-                        void deleteTestCases(Array.from(selectedTcIds));
-                        setSelectedTcIds(new Set());
-                      }}
-                    >
-                      <Trash2 size={11} /> {selectedTcIds.size}
-                    </button>
-                  )}
-                </div>
+                )}
               </div>
 
               {/* Bulk Move Selected TCs to Suite */}
@@ -735,72 +752,45 @@ export function App() {
                 </div>
               )}
 
-              {/* Create New Suite Inline Form */}
-              {showNewSuiteForm && (
-                <div className="form-row !mb-2 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-2">
+              {/* Combined Search / Create Test Suite Input */}
+              <div className="form-row !mb-2.5">
+                <div className="relative flex-1">
+                  <Search
+                    size={12}
+                    className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[var(--text-muted)]"
+                  />
                   <input
-                    placeholder="Nama suite / halaman / ticket..."
-                    className="!h-7 !text-[12px]"
-                    value={newSuiteName}
-                    onChange={(e) => setNewSuiteName(e.target.value)}
+                    placeholder="Cari / buat test suite..."
+                    className="!h-8 !pl-7 !text-[12px]"
+                    value={suiteQuery}
+                    onChange={(e) => setSuiteQuery(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && newSuiteName.trim()) {
-                        void createSuite(newSuiteName);
-                        setNewSuiteName('');
-                        setShowNewSuiteForm(false);
+                      if (e.key === 'Enter' && suiteQuery.trim()) {
+                        void createSuite(suiteQuery.trim());
+                        setSuiteQuery('');
                       }
                     }}
                   />
-                  <button
-                    className="btn primary !h-7 !shrink-0 !px-2.5 !text-[11.5px]"
-                    onClick={() => {
-                      if (!newSuiteName.trim()) return;
-                      void createSuite(newSuiteName);
-                      setNewSuiteName('');
-                      setShowNewSuiteForm(false);
-                    }}
-                  >
-                    Add
-                  </button>
                 </div>
-              )}
-
-              {/* Add TC Row (assigns to selected suite if any) */}
-              <div className="form-row !mb-2.5">
-                <input
-                  placeholder={
-                    targetSuiteIdForNewTc
-                      ? `TC baru di ${(activeProject.suites || []).find((s) => s.id === targetSuiteIdForNewTc)?.name || 'Suite'}...`
-                      : 'Nama scenario...'
-                  }
-                  className="!h-8 !text-[12px]"
-                  value={newTcName}
-                  onChange={(e) => setNewTcName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && newTcName.trim()) {
-                      void createTestCase(newTcName, '', targetSuiteIdForNewTc || null);
-                      setNewTcName('');
-                    }
-                  }}
-                />
                 <button
                   className="btn primary !h-8 !w-8 !shrink-0 !p-0"
-                  title="Tambah Test Case"
+                  title="Buat Test Suite baru"
                   onClick={() => {
-                    if (!newTcName.trim()) return;
-                    void createTestCase(newTcName, '', targetSuiteIdForNewTc || null);
-                    setNewTcName('');
+                    if (!suiteQuery.trim()) return;
+                    void createSuite(suiteQuery.trim());
+                    setSuiteQuery('');
                   }}
                 >
                   <Plus size={14} />
                 </button>
               </div>
 
-              {/* Grouped Test Suite Accordions + Ungrouped */}
+              {/* Test Suite Cards (each containing its own TEST CASE section) */}
               <div className="flex flex-col gap-2">
                 {(() => {
                   const suites = activeProject.suites || [];
                   const suiteIds = new Set(suites.map((s) => s.id));
+                  const qSuite = suiteQuery.trim().toLowerCase();
                   const groups = [
                     ...suites.map((s) => ({
                       id: s.id,
@@ -812,27 +802,60 @@ export function App() {
                       id: '__ungrouped__',
                       name: 'Ungrouped',
                       isUngrouped: true,
-                      items: activeProject.testCases.filter((tc) => !tc.suiteId || !suiteIds.has(tc.suiteId))
+                      items: activeProject.testCases.filter(
+                        (tc) => !tc.suiteId || !suiteIds.has(tc.suiteId)
+                      )
                     }
-                  ].filter((g) => !g.isUngrouped || g.items.length > 0 || suites.length === 0);
+                  ]
+                    .filter((g) => !g.isUngrouped || g.items.length > 0 || suites.length === 0)
+                    .filter((g) => (!qSuite ? true : g.name.toLowerCase().includes(qSuite)));
+
+                  if (groups.length === 0) {
+                    return (
+                      <div className="rounded-lg border border-dashed border-[var(--border)] px-3 py-4 text-center text-[11.5px] text-[var(--text-muted)]">
+                        Suite &quot;{suiteQuery}&quot; belum ada. Klik <strong>+</strong> untuk membuatnya.
+                      </div>
+                    );
+                  }
 
                   return groups.map((group) => {
                     const isCollapsed = collapsedSuites.has(group.id);
                     const passedCount = group.items.filter((tc) => tc.lastRunStatus === 'passed').length;
                     const failedCount = group.items.filter((tc) => tc.lastRunStatus === 'failed').length;
+                    const tcQuery = tcQueryBySuite[group.id] || '';
+                    const qTc = tcQuery.trim().toLowerCase();
+                    const visibleItems = qTc
+                      ? group.items.filter(
+                          (tc) =>
+                            tc.name.toLowerCase().includes(qTc) ||
+                            (tc.scenarioCode || '').toLowerCase().includes(qTc)
+                        )
+                      : group.items;
 
+                    const isActiveSuite = activeSuiteId === group.id;
                     return (
                       <div
                         key={group.id}
-                        className="rounded-lg border border-[var(--border)] bg-[var(--bg-surface)]"
+                        className={`rounded-lg border bg-[var(--bg-surface)] transition-colors ${
+                          isActiveSuite ? 'border-[var(--border-strong)]' : 'border-[var(--border)]'
+                        }`}
                       >
+                        {/* Suite Header */}
                         <div
-                          className="group/suite flex cursor-pointer items-center justify-between gap-1.5 rounded-t-lg px-2 py-1.5 text-[11.5px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                          className={`flex cursor-pointer items-center justify-between gap-1.5 rounded-t-lg px-2 py-1.5 text-[12px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] ${
+                            isActiveSuite ? 'bg-[var(--bg-subtle)]' : ''
+                          }`}
                           onClick={() => {
+                            setActiveSuite(group.id);
+                            setTab('dashboard');
                             setCollapsedSuites((prev) => {
                               const next = new Set(prev);
-                              if (next.has(group.id)) next.delete(group.id);
-                              else next.add(group.id);
+                              if (isActiveSuite) {
+                                if (next.has(group.id)) next.delete(group.id);
+                                else next.add(group.id);
+                              } else {
+                                next.delete(group.id);
+                              }
                               return next;
                             });
                           }}
@@ -866,114 +889,155 @@ export function App() {
                             />
                           </div>
 
-                          <div className="flex shrink-0 items-center gap-1">
-                            <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)]">
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <span className="text-[10.5px] font-medium tabular-nums text-[var(--text-muted)]">
                               {group.items.length}
                             </span>
                             {passedCount > 0 && (
-                              <span className="h-1.5 w-1.5 rounded-full bg-[#10b981]" title={`${passedCount} passed`} />
+                              <span
+                                className="h-1.5 w-1.5 rounded-full bg-[#10b981]"
+                                title={`${passedCount} passed`}
+                              />
                             )}
                             {failedCount > 0 && (
-                              <span className="h-1.5 w-1.5 rounded-full bg-[#ef4444]" title={`${failedCount} failed`} />
+                              <span
+                                className="h-1.5 w-1.5 rounded-full bg-[#ef4444]"
+                                title={`${failedCount} failed`}
+                              />
                             )}
                             {!group.isUngrouped && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="icon-btn !p-0.5 opacity-60 hover:opacity-100"
-                                  title="Tambah TC ke suite ini"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setTargetSuiteIdForNewTc(group.id);
-                                    setCollapsedSuites((prev) => {
-                                      const next = new Set(prev);
-                                      next.delete(group.id);
-                                      return next;
-                                    });
-                                  }}
-                                >
-                                  <Plus size={11} />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="icon-btn !p-0.5 opacity-60 hover:opacity-100"
-                                  title="Hapus suite (TC pindah ke Ungrouped)"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (targetSuiteIdForNewTc === group.id) setTargetSuiteIdForNewTc('');
-                                    void deleteSuite(group.id);
-                                  }}
-                                >
-                                  <Trash2 size={10} />
-                                </button>
-                              </>
+                              <button
+                                type="button"
+                                className="icon-btn !p-0.5 opacity-60 hover:opacity-100"
+                                title="Hapus suite (TC pindah ke Ungrouped)"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void deleteSuite(group.id);
+                                }}
+                              >
+                                <Trash2 size={11} />
+                              </button>
                             )}
                           </div>
                         </div>
 
+                        {/* Inner Section: TEST CASES */}
                         {!isCollapsed && (
-                          <ul className="list border-t border-[var(--border)] p-1">
-                            {group.items.length === 0 ? (
-                              <li className="cursor-default px-2 py-2 text-[11px] font-normal text-[var(--text-muted)] hover:bg-transparent">
-                                Belum ada TC di suite ini
-                              </li>
-                            ) : (
-                              group.items.map((tc) => {
-                                const isActive = tc.id === activeTestCaseId;
-                                return (
-                                  <li
-                                    key={tc.id}
-                                    className={isActive ? 'active' : ''}
-                                    onClick={() => {
-                                      setActiveTestCase(tc.id);
-                                      if (tab === 'dashboard') setTab('steps');
-                                    }}
-                                  >
-                                    <div className="tc-item">
-                                      <input
-                                        type="checkbox"
-                                        className="shrink-0"
-                                        checked={selectedTcIds.has(tc.id)}
-                                        onClick={(e) => e.stopPropagation()}
-                                        onChange={(e) => {
-                                          setSelectedTcIds((prev) => {
-                                            const next = new Set(prev);
-                                            if (e.target.checked) next.add(tc.id);
-                                            else next.delete(tc.id);
-                                            return next;
-                                          });
-                                        }}
-                                      />
-                                      <span className={`dot ${tc.lastRunStatus}`} />
-                                      <InlineEditableText
-                                        value={tc.name}
-                                        prefix={<span className="text-[var(--text-muted)]">{tc.scenarioCode}:</span>}
-                                        editOnDoubleClick={!isActive}
-                                        onCommit={(next) => renameTestCase(tc.id, next)}
-                                        className="flex-1"
-                                        title="Klik untuk ubah nama test case (simpan 5s setelah blur)"
-                                      />
-                                    </div>
-                                    <button
-                                      className="icon-btn"
-                                      title="Hapus test case"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setSelectedTcIds((prev) => {
-                                          const next = new Set(prev);
-                                          next.delete(tc.id);
-                                          return next;
-                                        });
-                                        void deleteTestCase(tc.id);
+                          <div className="border-t border-[var(--border)] bg-[var(--bg-muted)] p-1.5">
+                            <div className="mb-1.5 px-1 text-[9.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                              Test Cases ({group.items.length})
+                            </div>
+
+                            {/* Combined Search / Create Test Case Input inside this Suite */}
+                            <div className="mb-1.5 flex items-center gap-1">
+                              <input
+                                placeholder="Cari / tambah test case..."
+                                className="!h-7 !text-[11.5px]"
+                                value={tcQuery}
+                                onChange={(e) =>
+                                  setTcQueryBySuite((prev) => ({
+                                    ...prev,
+                                    [group.id]: e.target.value
+                                  }))
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' && tcQuery.trim()) {
+                                    void createTestCase(
+                                      tcQuery.trim(),
+                                      '',
+                                      group.isUngrouped ? null : group.id
+                                    );
+                                    setTcQueryBySuite((prev) => ({ ...prev, [group.id]: '' }));
+                                  }
+                                }}
+                              />
+                              <button
+                                type="button"
+                                className="btn primary !h-7 !w-7 !shrink-0 !p-0"
+                                title={`Tambah test case di ${group.name}`}
+                                onClick={() => {
+                                  if (!tcQuery.trim()) return;
+                                  void createTestCase(
+                                    tcQuery.trim(),
+                                    '',
+                                    group.isUngrouped ? null : group.id
+                                  );
+                                  setTcQueryBySuite((prev) => ({ ...prev, [group.id]: '' }));
+                                }}
+                              >
+                                <Plus size={12} />
+                              </button>
+                            </div>
+
+                            <ul className="list">
+                              {visibleItems.length === 0 ? (
+                                <li className="cursor-default px-2 py-2 text-[11px] font-normal text-[var(--text-muted)] hover:bg-transparent">
+                                  {qTc
+                                    ? `Tidak ada TC cocok. Klik + untuk buat.`
+                                    : 'Belum ada TC di suite ini.'}
+                                </li>
+                              ) : (
+                                visibleItems.map((tc) => {
+                                  const isActive = tc.id === activeTestCaseId;
+                                  return (
+                                    <li
+                                      key={tc.id}
+                                      className={isActive ? 'active' : ''}
+                                      onClick={() => {
+                                        setActiveTestCase(tc.id);
+                                        if (tab === 'dashboard') setTab('steps');
                                       }}
                                     >
-                                      <Trash2 size={12} />
-                                    </button>
-                                  </li>
-                                );
-                              })
-                            )}
-                          </ul>
+                                      <div className="tc-item">
+                                        <input
+                                          type="checkbox"
+                                          className="shrink-0"
+                                          checked={selectedTcIds.has(tc.id)}
+                                          onClick={(e) => e.stopPropagation()}
+                                          onChange={(e) => {
+                                            setSelectedTcIds((prev) => {
+                                              const next = new Set(prev);
+                                              if (e.target.checked) next.add(tc.id);
+                                              else next.delete(tc.id);
+                                              return next;
+                                            });
+                                          }}
+                                        />
+                                        <span className={`dot ${tc.lastRunStatus}`} />
+                                        <InlineEditableText
+                                          value={tc.name}
+                                          prefix={
+                                            <span className="text-[var(--text-muted)]">
+                                              {tc.scenarioCode}:
+                                            </span>
+                                          }
+                                          editOnDoubleClick={!isActive}
+                                          onCommit={(next) => renameTestCase(tc.id, next)}
+                                          className="flex-1"
+                                          title="Klik untuk ubah nama test case (simpan 5s setelah blur)"
+                                        />
+                                      </div>
+                                      <button
+                                        className="icon-btn"
+                                        title="Hapus test case"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setSelectedTcIds((prev) => {
+                                            const next = new Set(prev);
+                                            next.delete(tc.id);
+                                            return next;
+                                          });
+                                          void deleteTestCase(tc.id);
+                                        }}
+                                      >
+                                        <Trash2 size={12} />
+                                      </button>
+                                    </li>
+                                  );
+                                })
+                              )}
+                            </ul>
+                          </div>
                         )}
                       </div>
                     );
@@ -1043,11 +1107,12 @@ export function App() {
               <span className="truncate text-[var(--text-muted)]">Workspace</span>
             )}
             <span className="text-[var(--text-muted)]">/</span>
-            {activeProject && activeTestCase ? (
+            {activeProject && activeSuiteId ? (
               (() => {
-                const activeSuite = (activeProject.suites || []).find(
-                  (s) => s.id === activeTestCase.suiteId
-                );
+                const activeSuite =
+                  activeSuiteId === '__ungrouped__'
+                    ? null
+                    : (activeProject.suites || []).find((s) => s.id === activeSuiteId) || null;
                 const suiteName = activeSuite?.name || 'Ungrouped';
                 const ungroupedIds = activeProject.testCases
                   .filter(
@@ -1077,6 +1142,19 @@ export function App() {
                 {tabLabelMap[tab]}
               </span>
             )}
+            <button
+              type="button"
+              onClick={() => setTab('dashboard')}
+              className={`ml-1.5 inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors ${
+                tab === 'dashboard'
+                  ? 'border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                  : 'border-transparent bg-transparent text-[var(--text-muted)] hover:border-[var(--border)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+              }`}
+              title="Buka Dashboard Suite"
+            >
+              <LayoutDashboard size={13} />
+              <span className="hidden sm:inline">Dashboard</span>
+            </button>
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
@@ -1091,6 +1169,18 @@ export function App() {
                 Ctrl+K
               </kbd>
             </button>
+
+            <CustomSelect
+              value={lang}
+              onChange={(val) => setLang(val as AppLang)}
+              title="Language (10 i18n)"
+              align="right"
+              className="w-[74px]"
+              options={APP_LANGUAGES.map((l) => ({
+                value: l.code,
+                label: l.code.toUpperCase()
+              }))}
+            />
 
             <button
               type="button"
@@ -1132,43 +1222,33 @@ export function App() {
 
             <div className="controls">
               {activeProject && activeTestCase && (
-                <select
+                <CustomSelect
                   value={activeTestCase.suiteId || ''}
-                  onChange={(e) =>
-                    void assignTestCaseSuite(activeTestCase.id, e.target.value || null)
+                  onChange={(val) =>
+                    void assignTestCaseSuite(activeTestCase.id, val || null)
                   }
                   title="Assign Test Case ke Test Suite"
-                  className="!max-w-[160px]"
-                >
-                  <option value="">Ungrouped</option>
-                  {(activeProject.suites || []).map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
+                  className="max-w-[180px]"
+                  options={[
+                    { value: '', label: 'Ungrouped' },
+                    ...(activeProject.suites || []).map((s) => ({
+                      value: s.id,
+                      label: s.name
+                    }))
+                  ]}
+                />
               )}
-              <select
-                value={lang}
-                onChange={(e) => setLang(e.target.value as AppLang)}
-                title="Language (10 i18n)"
-                className="!w-[68px]"
-              >
-                {APP_LANGUAGES.map((l) => (
-                  <option key={l.code} value={l.code}>
-                    {l.code.toUpperCase()}
-                  </option>
-                ))}
-              </select>
-              <select
+              <CustomSelect
                 value={browser}
-                onChange={(e) => setBrowser(e.target.value as BrowserType)}
+                onChange={(val) => setBrowser(val as BrowserType)}
                 disabled={running || recording}
-              >
-                <option value="chromium">Chromium</option>
-                <option value="firefox">Firefox</option>
-                <option value="webkit">WebKit</option>
-              </select>
+                className="w-[122px]"
+                options={[
+                  { value: 'chromium', label: 'Chromium' },
+                  { value: 'firefox', label: 'Firefox' },
+                  { value: 'webkit', label: 'WebKit' }
+                ]}
+              />
 
               {activeProject && (
                 <label
@@ -1250,40 +1330,42 @@ export function App() {
 
         {error && <div className="alert error">{error}</div>}
 
-        <nav className="tabs">
-          <button className={tab === 'dashboard' ? 'active' : ''} onClick={() => setTab('dashboard')}>
-            <LayoutDashboard size={14} /> Dashboard
-          </button>
-          <button className={tab === 'steps' ? 'active' : ''} onClick={() => setTab('steps')}>
-            <ListChecks size={14} /> {t.steps} ({activeTestCase?.steps.length || 0})
-          </button>
-          <button className={tab === 'elements' ? 'active' : ''} onClick={() => setTab('elements')}>
-            <Layers size={14} /> {t.elements}
-          </button>
-          <button className={tab === 'results' ? 'active' : ''} onClick={() => setTab('results')}>
-            <History size={14} /> {t.results}
-          </button>
-          <button className={tab === 'batch' ? 'active' : ''} onClick={() => setTab('batch')}>
-            <Play size={14} /> Batch Run
-          </button>
-          <button className={tab === 'schedules' ? 'active' : ''} onClick={() => setTab('schedules')}>
-            <Clock size={14} /> {t.schedules}
-          </button>
-          <button className={tab === 'api' ? 'active' : ''} onClick={() => setTab('api')}>
-            <Code2 size={14} /> {t.apiExport}
-          </button>
-          <button className={tab === 'settings' ? 'active' : ''} onClick={() => setTab('settings')}>
-            <Settings size={14} /> {t.settings}
-          </button>
-          <button className={tab === 'tutorial' ? 'active' : ''} onClick={() => setTab('tutorial')}>
-            <BookOpen size={14} /> {t.guide}
-          </button>
-        </nav>
+        {tab !== 'dashboard' && (
+          <nav className="tabs">
+            <button className={tab === 'steps' ? 'active' : ''} onClick={() => setTab('steps')}>
+              <ListChecks size={14} /> {t.steps} ({activeTestCase?.steps.length || 0})
+            </button>
+            <button className={tab === 'elements' ? 'active' : ''} onClick={() => setTab('elements')}>
+              <Layers size={14} /> {t.elements}
+            </button>
+            <button className={tab === 'results' ? 'active' : ''} onClick={() => setTab('results')}>
+              <History size={14} /> {t.results}
+            </button>
+            <button className={tab === 'batch' ? 'active' : ''} onClick={() => setTab('batch')}>
+              <Play size={14} /> Batch Run
+            </button>
+            <button className={tab === 'schedules' ? 'active' : ''} onClick={() => setTab('schedules')}>
+              <Clock size={14} /> {t.schedules}
+            </button>
+            <button className={tab === 'api' ? 'active' : ''} onClick={() => setTab('api')}>
+              <Code2 size={14} /> {t.apiExport}
+            </button>
+            <button className={tab === 'settings' ? 'active' : ''} onClick={() => setTab('settings')}>
+              <Settings size={14} /> {t.settings}
+            </button>
+            <button className={tab === 'tutorial' ? 'active' : ''} onClick={() => setTab('tutorial')}>
+              <BookOpen size={14} /> {t.guide}
+            </button>
+          </nav>
+        )}
 
         <section className="content">
           {tab === 'dashboard' && activeProject && (
             <DashboardPanel
               project={activeProject}
+              activeSuiteId={activeSuiteId}
+              lang={lang}
+              onSelectSuite={(sId) => setActiveSuite(sId)}
               onRefresh={() => void loadWorkspace()}
               onOpenBatchRun={() => setTab('batch')}
               onSelectTestCase={(tcId) => {
@@ -1299,6 +1381,14 @@ export function App() {
               <button className="btn primary" onClick={() => setShowNewProjForm(true)}>
                 <Plus size={14} /> Buat Project Pertama
               </button>
+            </div>
+          )}
+          {tab === 'steps' && activeProject && !activeTestCase && (
+            <div className="card mx-auto max-w-[520px] py-12 text-center">
+              <h3 className="!mb-2">Belum ada Test Case di suite ini</h3>
+              <p className="muted mb-0">
+                Tambahkan test case lewat kolom <strong>Cari / tambah test case...</strong> di dalam suite pada sidebar kiri.
+              </p>
             </div>
           )}
           {tab === 'steps' && activeTestCase && (
@@ -1398,9 +1488,46 @@ ${activeTestCase.steps
                     <React.Fragment key={st.id}>
                     <tr
                       id={`step-row-${st.id}`}
+                      draggable
+                      onDragStart={(e) => {
+                        setDragStepIdx(idx);
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', String(idx));
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        if (dragOverStepIdx !== idx) setDragOverStepIdx(idx);
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverStepIdx === idx) setDragOverStepIdx(null);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const from =
+                          dragStepIdx !== null
+                            ? dragStepIdx
+                            : Number(e.dataTransfer.getData('text/plain'));
+                        setDragStepIdx(null);
+                        setDragOverStepIdx(null);
+                        if (Number.isInteger(from) && from >= 0) {
+                          handleReorderSteps(from, idx);
+                        }
+                      }}
+                      onDragEnd={() => {
+                        setDragStepIdx(null);
+                        setDragOverStepIdx(null);
+                      }}
+                      className={`transition-colors ${
+                        dragStepIdx === idx ? 'opacity-45' : ''
+                      } ${
+                        dragOverStepIdx === idx && dragStepIdx !== idx
+                          ? '!border-t-2 !border-t-[var(--accent)] bg-[var(--bg-subtle)]'
+                          : ''
+                      }`}
                       style={
                         highlightedStepId === st.id
-                          ? { background: 'rgba(239, 68, 68, 0.18)', outline: '1px solid #ef4444' }
+                          ? { background: 'var(--danger-bg)', outline: '1px solid var(--danger-border)' }
                           : undefined
                       }
                     >
@@ -1434,7 +1561,7 @@ ${activeTestCase.steps
                       </td>
                       <td>
                         {viewMode === 'readable' ? (
-                          <div style={{ fontSize: 12, color: '#e2e8f0' }}>{formatReadableStep(st)}</div>
+                          <div className="text-[12px] text-[var(--text-primary)]">{formatReadableStep(st)}</div>
                         ) : st.type === 'call_scenario' ? (
                           <select
                             value={st.calledScenarioId || ''}
@@ -1494,24 +1621,36 @@ ${activeTestCase.steps
                         </select>
                       </td>
                       <td className="actions-cell">
-                        <button
-                          className="icon-btn"
-                          title="Catatan Exploratory (Expected vs Actual & Bug Note)"
-                          onClick={() =>
-                            setExpandedNoteStepId(expandedNoteStepId === st.id ? null : st.id)
-                          }
-                        >
-                          {expandedNoteStepId === st.id ? '▼' : '📝'}
-                        </button>
-                        <button className="icon-btn" onClick={() => handleMoveStep(idx, -1)}>
-                          <ArrowUp size={13} />
-                        </button>
-                        <button className="icon-btn" onClick={() => handleMoveStep(idx, 1)}>
-                          <ArrowDown size={13} />
-                        </button>
-                        <button className="icon-btn" onClick={() => handleDeleteStep(st.id)}>
-                          <Trash2 size={13} />
-                        </button>
+                        <div className="inline-flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="Catatan Exploratory (Expected vs Actual & Bug Note)"
+                            onClick={() =>
+                              setExpandedNoteStepId(expandedNoteStepId === st.id ? null : st.id)
+                            }
+                          >
+                            {expandedNoteStepId === st.id ? (
+                              <ChevronDown size={14} />
+                            ) : (
+                              <ChevronRight size={14} />
+                            )}
+                          </button>
+                          <span
+                            className="icon-btn cursor-grab active:cursor-grabbing"
+                            title="Tahan & geser ke atas/bawah untuk ubah urutan step"
+                          >
+                            <GripVertical size={14} />
+                          </span>
+                          <button
+                            type="button"
+                            className="icon-btn hover:!text-[var(--danger)]"
+                            title="Hapus step"
+                            onClick={() => handleDeleteStep(st.id)}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                         {expandedNoteStepId === st.id && (
@@ -1577,6 +1716,12 @@ ${activeTestCase.steps
             <BatchRunPanel
               projectId={activeProject.id}
               suites={activeProject.suites || []}
+              activeSuiteId={activeSuiteId}
+              onSuiteFilterChange={(sf) => {
+                if (sf === 'all') setActiveSuite(null);
+                else if (sf === 'ungrouped') setActiveSuite('__ungrouped__');
+                else setActiveSuite(sf);
+              }}
               testCases={activeProject.testCases || []}
               runHistory={activeProject.runHistory || []}
               authHeaders={authHeaders}
