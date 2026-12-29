@@ -58,6 +58,35 @@ function getAuthHeaders(): Record<string, string> {
   }
 }
 
+const ACTIVE_PROJ_KEY = 'aio_active_project_id';
+const ACTIVE_SUITE_KEY = 'aio_active_suite_id';
+const ACTIVE_TC_KEY = 'aio_active_tc_id';
+
+function readStoredId(key: string): string | null {
+  try {
+    return localStorage.getItem(key) || null;
+  } catch {
+    return null;
+  }
+}
+
+function saveActiveSelection(
+  projectId: string | null,
+  suiteId: string | null,
+  testCaseId: string | null
+): void {
+  try {
+    if (projectId) localStorage.setItem(ACTIVE_PROJ_KEY, projectId);
+    else localStorage.removeItem(ACTIVE_PROJ_KEY);
+    if (suiteId) localStorage.setItem(ACTIVE_SUITE_KEY, suiteId);
+    else localStorage.removeItem(ACTIVE_SUITE_KEY);
+    if (testCaseId) localStorage.setItem(ACTIVE_TC_KEY, testCaseId);
+    else localStorage.removeItem(ACTIVE_TC_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   projects: [],
   activeProjectId: null,
@@ -84,15 +113,34 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const statsData = (await statsRes.json()) as { stats?: DbStats };
       const projects = ws.projects || [];
       const firstProj = projects[0] || null;
-      const curProjId = get().activeProjectId || firstProj?.id || null;
-      const curProj = projects.find((p) => p.id === curProjId) || firstProj;
-      const curTcId = get().activeTestCaseId ?? curProj?.testCases?.[0]?.id ?? null;
-      const curTc = curProj?.testCases?.find((tc) => tc.id === curTcId) || null;
+      const wantedProjId = get().activeProjectId || readStoredId(ACTIVE_PROJ_KEY);
+      const curProj = projects.find((p) => p.id === wantedProjId) || firstProj;
+      const curProjId = curProj?.id || null;
+
+      const suiteIds = new Set((curProj?.suites || []).map((s) => s.id));
+      const wantedTcId = get().activeTestCaseId || readStoredId(ACTIVE_TC_KEY);
+      const curTc = curProj?.testCases?.find((tc) => tc.id === wantedTcId) || null;
+      const wantedSuiteId = get().activeSuiteId || readStoredId(ACTIVE_SUITE_KEY);
+      const validWantedSuite =
+        wantedSuiteId && (wantedSuiteId === '__ungrouped__' || suiteIds.has(wantedSuiteId))
+          ? wantedSuiteId
+          : null;
       const curSuiteId =
-        get().activeSuiteId ||
-        curTc?.suiteId ||
+        validWantedSuite ||
+        (curTc ? (curTc.suiteId && suiteIds.has(curTc.suiteId) ? curTc.suiteId : '__ungrouped__') : null) ||
         curProj?.suites?.[0]?.id ||
         (curProj && curProj.testCases.length > 0 ? '__ungrouped__' : null);
+
+      const matchesSuite = (tc: TestCase) =>
+        curSuiteId === '__ungrouped__'
+          ? !tc.suiteId || !suiteIds.has(tc.suiteId)
+          : tc.suiteId === curSuiteId;
+      const resolvedTc =
+        curTc && (!curSuiteId || matchesSuite(curTc))
+          ? curTc
+          : curProj?.testCases?.find(matchesSuite) || curProj?.testCases?.[0] || null;
+      const curTcId = resolvedTc?.id || null;
+      saveActiveSelection(curProjId, curSuiteId, curTcId);
       set({
         projects,
         activeProjectId: curProjId,
@@ -136,6 +184,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const firstTc = proj?.testCases?.find((tc) =>
       firstSuiteId === '__ungrouped__' ? !tc.suiteId : tc.suiteId === firstSuiteId
     ) || proj?.testCases?.[0] || null;
+    saveActiveSelection(id, firstSuiteId, firstTc?.id || null);
     set({
       activeProjectId: id,
       activeSuiteId: firstSuiteId,
@@ -158,6 +207,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         : tc.suiteId === suiteId;
     const curTc = proj.testCases.find((tc) => tc.id === get().activeTestCaseId);
     const nextTc = curTc && matchesSuite(curTc) ? curTc : proj.testCases.find(matchesSuite) || null;
+    saveActiveSelection(get().activeProjectId, suiteId, nextTc?.id || null);
     set({
       activeSuiteId: suiteId,
       activeTestCaseId: nextTc?.id || null,
@@ -175,6 +225,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         ? tc.suiteId
         : '__ungrouped__'
       : get().activeSuiteId;
+    saveActiveSelection(get().activeProjectId, nextSuiteId, id);
     set({ activeTestCaseId: id, activeSuiteId: nextSuiteId, liveResults: [], lastSummary: null });
   },
 
