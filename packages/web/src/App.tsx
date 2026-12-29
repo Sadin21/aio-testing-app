@@ -654,6 +654,27 @@ export function App() {
               <option value="webkit">WebKit</option>
             </select>
 
+            {activeProject && (
+              <label
+                className="checkbox-row"
+                style={{ margin: 0, cursor: 'pointer', fontSize: 11, whiteSpace: 'nowrap' }}
+                title="Centang untuk menampilkan jendela browser saat Run"
+              >
+                <input
+                  type="checkbox"
+                  checked={!activeProject.settings.headless}
+                  disabled={running || recording}
+                  onChange={(e) =>
+                    void updateProject({
+                      ...activeProject,
+                      settings: { ...activeProject.settings, headless: !e.target.checked }
+                    })
+                  }
+                />
+                Browser Tampil
+              </label>
+            )}
+
             <button
               className={recording ? 'btn danger' : 'btn'}
               disabled={!activeTestCase || running}

@@ -518,12 +518,16 @@ app.post('/api/projects/:id/import-xlsx', requireRole('admin', 'qa'), async (req
   }
 });
 
+let isBatchStopped = false;
+
 // Helper to execute a batch of test cases for Scheduler, Batch Runner & CI Webhook
 async function executeSuiteBatch(
   projectId: string,
   testCaseIds: string[],
-  concurrency = 1
+  concurrency = 1,
+  headlessOverride?: boolean
 ): Promise<{ status: 'passed' | 'failed' | 'stopped'; summaries: RunSummary[] }> {
+  isBatchStopped = false;
   const { projects, settings } = getWorkspace();
   const project = projects.find((p) => p.id === projectId);
   if (!project) return { status: 'failed', summaries: [] };
@@ -551,9 +555,12 @@ async function executeSuiteBatch(
     currentName: 'Memulai batch...'
   });
 
+  const effectiveHeadless =
+    headlessOverride !== undefined ? headlessOverride : Boolean(project.settings.headless);
+
   const queue = [...targetIds];
   const runNext = async (): Promise<void> => {
-    while (queue.length > 0) {
+    while (queue.length > 0 && !isBatchStopped) {
       const tcId = queue.shift();
       if (!tcId) break;
       const tc = project.testCases.find((t) => t.id === tcId);
@@ -577,7 +584,7 @@ async function executeSuiteBatch(
         scenarioName: tc.name,
         baseUrl: tc.baseUrl || project.baseUrl,
         browserType: project.settings.browserType || settings.defaultBrowser || 'chromium',
-        settings: { ...project.settings, headless: true },
+        settings: { ...project.settings, headless: effectiveHeadless },
         env: project.environment,
         screenshotsDir: dirs.screenshotsDir,
         videosDir: dirs.videosDir,
@@ -609,6 +616,7 @@ async function executeSuiteBatch(
     }
   };
   await Promise.all(Array.from({ length: workerCount }, () => runNext()));
+  if (isBatchStopped) overall = 'stopped';
 
   project.updatedAt = Date.now();
   storage.saveWorkspace(projects, settings);
@@ -670,16 +678,25 @@ app.post('/api/run-dataset', requireRole('admin', 'qa'), async (req, res) => {
 
 // Parallel Batch Runner endpoint (concurrency 1..4)
 app.post('/api/projects/:id/run-batch', requireRole('admin', 'qa'), async (req, res) => {
-  const { testCaseIds, concurrency } = req.body as {
+  const { testCaseIds, concurrency, headless } = req.body as {
     testCaseIds?: string[];
     concurrency?: number;
+    headless?: boolean;
   };
   const result = await executeSuiteBatch(
     String(req.params.id),
     Array.isArray(testCaseIds) ? testCaseIds : [],
-    Number(concurrency || 2)
+    Number(concurrency || 1),
+    typeof headless === 'boolean' ? headless : undefined
   );
   res.json({ success: true, ...result });
+});
+
+app.post('/api/projects/:id/stop-batch', requireRole('admin', 'qa'), async (req, res) => {
+  isBatchStopped = true;
+  await stopPlayback();
+  broadcast('batch:stopped', { projectId: String(req.params.id) });
+  res.json({ success: true });
 });
 
 const scheduler = new SuiteScheduler(

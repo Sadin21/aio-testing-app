@@ -26,7 +26,8 @@ export function SchedulesPanel({ projectId, testCases, authHeaders, onRan }: Pro
   const [name, setName] = useState('');
   const [intervalMinutes, setIntervalMinutes] = useState(60);
   const [runningId, setRunningId] = useState<string | null>(null);
-  const [batchConcurrency, setBatchConcurrency] = useState(2);
+  const [batchConcurrency, setBatchConcurrency] = useState(1);
+  const [showBrowser, setShowBrowser] = useState(true);
   const [batchRunning, setBatchRunning] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{
     completed: number;
@@ -148,19 +149,28 @@ export function SchedulesPanel({ projectId, testCases, authHeaders, onRan }: Pro
         headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({
           testCaseIds: testCases.map((t) => t.id),
-          concurrency: batchConcurrency
+          concurrency: batchConcurrency,
+          headless: !showBrowser
         })
       });
       const data = (await res.json()) as { success?: boolean; status?: string; summaries?: unknown[] };
       if (data.success) {
         setMsg(
-          `Batch run (${batchConcurrency}x paralel) selesai: ${data.status?.toUpperCase()} (${data.summaries?.length || 0} TC)`
+          `Batch run (${batchConcurrency}x worker, ${showBrowser ? 'browser tampil' : 'headless'}) selesai: ${data.status?.toUpperCase()} (${data.summaries?.length || 0} TC)`
         );
         onRan();
       }
     } finally {
       setBatchRunning(false);
     }
+  };
+
+  const handleStopBatch = async () => {
+    setMsg('Menghentikan batch...');
+    await fetch(`/api/projects/${projectId}/stop-batch`, {
+      method: 'POST',
+      headers: authHeaders
+    });
   };
 
   const handleRunNow = async (s: SuiteSchedule) => {
@@ -201,6 +211,7 @@ export function SchedulesPanel({ projectId, testCases, authHeaders, onRan }: Pro
         <select
           style={{ width: 110 }}
           value={batchConcurrency}
+          disabled={batchRunning}
           onChange={(e) => setBatchConcurrency(Number(e.target.value))}
         >
           <option value={1}>1x worker</option>
@@ -208,6 +219,15 @@ export function SchedulesPanel({ projectId, testCases, authHeaders, onRan }: Pro
           <option value={3}>3x worker</option>
           <option value={4}>4x worker</option>
         </select>
+        <label className="checkbox-row" style={{ margin: 0, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+          <input
+            type="checkbox"
+            checked={showBrowser}
+            disabled={batchRunning}
+            onChange={(e) => setShowBrowser(e.target.checked)}
+          />
+          Tampilkan Browser
+        </label>
         <button
           className="btn success"
           disabled={batchRunning || testCases.length === 0}
@@ -215,6 +235,11 @@ export function SchedulesPanel({ projectId, testCases, authHeaders, onRan }: Pro
         >
           <Play size={13} /> {batchRunning ? 'Running Batch...' : `Run All (${testCases.length} TC)`}
         </button>
+        {batchRunning && (
+          <button className="btn danger" onClick={() => void handleStopBatch()}>
+            Stop
+          </button>
+        )}
       </div>
 
       {batchProgress && (
