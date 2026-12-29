@@ -26,7 +26,12 @@ import {
   ChevronsUpDown,
   BookOpen,
   Code2,
-  PanelLeft
+  PanelLeft,
+  Folder,
+  FolderPlus,
+  ChevronRight,
+  ChevronDown,
+  Pencil
 } from 'lucide-react';
 import { useWorkspaceStore } from './store';
 import type { BrowserType, ExploratoryStatus, StepType, TestStep } from './types';
@@ -39,6 +44,7 @@ import { BatchRunPanel } from './components/BatchRunPanel';
 import { StepDetailCard } from './components/StepDetailCard';
 import { DashboardPanel } from './components/DashboardPanel';
 import { SearchCommandModal, type AppTab } from './components/SearchCommandModal';
+import { InlineEditableText } from './components/InlineEditableText';
 import { APP_LANGUAGES, FOLDER_ICONS, getUiStrings, isRtlLang, type AppLang } from './i18n';
 
 const STEP_TYPES: StepType[] = [
@@ -80,11 +86,18 @@ export function App() {
     setActiveProject,
     setActiveTestCase,
     createProject,
+    renameProject,
     deleteProject,
     updateProject,
     createTestCase,
+    renameTestCase,
     deleteTestCase,
     deleteTestCases,
+    createSuite,
+    renameSuite,
+    deleteSuite,
+    assignTestCaseSuite,
+    assignTestCasesSuite,
     updateSteps,
     runActiveTestCase,
     pauseRun,
@@ -103,6 +116,10 @@ export function App() {
   });
   const [searchOpen, setSearchOpen] = useState(false);
   const [showNewProjForm, setShowNewProjForm] = useState(false);
+  const [showNewSuiteForm, setShowNewSuiteForm] = useState(false);
+  const [newSuiteName, setNewSuiteName] = useState('');
+  const [collapsedSuites, setCollapsedSuites] = useState<Set<string>>(new Set());
+  const [targetSuiteIdForNewTc, setTargetSuiteIdForNewTc] = useState<string>('');
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -548,9 +565,17 @@ export function App() {
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[var(--accent)] text-[12px] font-bold text-[var(--accent-fg)]">
               {(activeProject?.name || 'A').charAt(0).toUpperCase()}
             </span>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="truncate text-[13px] font-semibold leading-tight text-[var(--text-primary)]">
-                {activeProject?.name || 'AIO Testing App'}
+                {activeProject ? (
+                  <InlineEditableText
+                    value={activeProject.name}
+                    onCommit={(next) => renameProject(activeProject.id, next)}
+                    title="Klik untuk ubah nama project (simpan otomatis 5s setelah blur)"
+                  />
+                ) : (
+                  'AIO Testing App'
+                )}
               </div>
               <div className="text-[10.5px] text-[var(--text-muted)]">v0.2.0</div>
             </div>
@@ -607,25 +632,34 @@ export function App() {
               </div>
             )}
             <ul className="list">
-              {projects.map((p) => (
-                <li
-                  key={p.id}
-                  className={p.id === activeProjectId ? 'active' : ''}
-                  onClick={() => setActiveProject(p.id)}
-                >
-                  <span className="ellipsis">{p.name}</span>
-                  <button
-                    className="icon-btn"
-                    title="Hapus project"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void deleteProject(p.id);
-                    }}
+              {projects.map((p) => {
+                const isActive = p.id === activeProjectId;
+                return (
+                  <li
+                    key={p.id}
+                    className={isActive ? 'active' : ''}
+                    onClick={() => setActiveProject(p.id)}
                   >
-                    <Trash2 size={12} />
-                  </button>
-                </li>
-              ))}
+                    <InlineEditableText
+                      value={p.name}
+                      editOnDoubleClick={!isActive}
+                      onCommit={(next) => renameProject(p.id, next)}
+                      className="flex-1"
+                      title="Klik untuk ubah nama project (simpan 5s setelah blur)"
+                    />
+                    <button
+                      className="icon-btn"
+                      title="Hapus project"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void deleteProject(p.id);
+                      }}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           </div>
 
@@ -649,86 +683,303 @@ export function App() {
                   />
                   <span>{t.testCases} ({activeProject.testCases.length})</span>
                 </label>
-                {selectedTcIds.size > 0 && (
+                <div className="flex items-center gap-1">
                   <button
-                    className="btn danger !h-6 !px-2 !text-[10.5px]"
-                    title={`Hapus ${selectedTcIds.size} test case terpilih`}
-                    onClick={() => {
-                      void deleteTestCases(Array.from(selectedTcIds));
+                    type="button"
+                    className="icon-btn !p-1"
+                    title="Buat Test Suite baru"
+                    onClick={() => setShowNewSuiteForm((prev) => !prev)}
+                  >
+                    <FolderPlus size={13} />
+                  </button>
+                  {selectedTcIds.size > 0 && (
+                    <button
+                      className="btn danger !h-6 !px-2 !text-[10.5px]"
+                      title={`Hapus ${selectedTcIds.size} test case terpilih`}
+                      onClick={() => {
+                        void deleteTestCases(Array.from(selectedTcIds));
+                        setSelectedTcIds(new Set());
+                      }}
+                    >
+                      <Trash2 size={11} /> {selectedTcIds.size}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Bulk Move Selected TCs to Suite */}
+              {selectedTcIds.size > 0 && (
+                <div className="mb-2 flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] p-1.5">
+                  <select
+                    className="!h-7 flex-1 !text-[11.5px]"
+                    defaultValue=""
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (!val) return;
+                      void assignTestCasesSuite(
+                        Array.from(selectedTcIds),
+                        val === '__ungrouped__' ? null : val
+                      );
                       setSelectedTcIds(new Set());
+                      e.target.value = '';
                     }}
                   >
-                    <Trash2 size={11} /> {selectedTcIds.size}
+                    <option value="">Move {selectedTcIds.size} TC ke suite...</option>
+                    {(activeProject.suites || []).map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                    <option value="__ungrouped__">Ungrouped</option>
+                  </select>
+                </div>
+              )}
+
+              {/* Create New Suite Inline Form */}
+              {showNewSuiteForm && (
+                <div className="form-row !mb-2 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-2">
+                  <input
+                    placeholder="Nama suite / halaman / ticket..."
+                    className="!h-7 !text-[12px]"
+                    value={newSuiteName}
+                    onChange={(e) => setNewSuiteName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && newSuiteName.trim()) {
+                        void createSuite(newSuiteName);
+                        setNewSuiteName('');
+                        setShowNewSuiteForm(false);
+                      }
+                    }}
+                  />
+                  <button
+                    className="btn primary !h-7 !shrink-0 !px-2.5 !text-[11.5px]"
+                    onClick={() => {
+                      if (!newSuiteName.trim()) return;
+                      void createSuite(newSuiteName);
+                      setNewSuiteName('');
+                      setShowNewSuiteForm(false);
+                    }}
+                  >
+                    Add
                   </button>
-                )}
-              </div>
-              <div className="form-row !mb-2">
+                </div>
+              )}
+
+              {/* Add TC Row (assigns to selected suite if any) */}
+              <div className="form-row !mb-2.5">
                 <input
-                  placeholder="Nama scenario..."
+                  placeholder={
+                    targetSuiteIdForNewTc
+                      ? `TC baru di ${(activeProject.suites || []).find((s) => s.id === targetSuiteIdForNewTc)?.name || 'Suite'}...`
+                      : 'Nama scenario...'
+                  }
                   className="!h-8 !text-[12px]"
                   value={newTcName}
                   onChange={(e) => setNewTcName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && newTcName.trim()) {
+                      void createTestCase(newTcName, '', targetSuiteIdForNewTc || null);
+                      setNewTcName('');
+                    }
+                  }}
                 />
                 <button
                   className="btn primary !h-8 !w-8 !shrink-0 !p-0"
                   title="Tambah Test Case"
                   onClick={() => {
                     if (!newTcName.trim()) return;
-                    void createTestCase(newTcName, '');
+                    void createTestCase(newTcName, '', targetSuiteIdForNewTc || null);
                     setNewTcName('');
                   }}
                 >
                   <Plus size={14} />
                 </button>
               </div>
-              <ul className="list">
-                {activeProject.testCases.map((tc) => (
-                  <li
-                    key={tc.id}
-                    className={tc.id === activeTestCaseId ? 'active' : ''}
-                    onClick={() => {
-                      setActiveTestCase(tc.id);
-                      if (tab === 'dashboard') setTab('steps');
-                    }}
-                  >
-                    <div className="tc-item">
-                      <input
-                        type="checkbox"
-                        className="shrink-0"
-                        checked={selectedTcIds.has(tc.id)}
-                        onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => {
-                          setSelectedTcIds((prev) => {
-                            const next = new Set(prev);
-                            if (e.target.checked) next.add(tc.id);
-                            else next.delete(tc.id);
-                            return next;
-                          });
-                        }}
-                      />
-                      <span className={`dot ${tc.lastRunStatus}`} />
-                      <span className="ellipsis">
-                        {tc.scenarioCode}: {tc.name}
-                      </span>
-                    </div>
-                    <button
-                      className="icon-btn"
-                      title="Hapus test case"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedTcIds((prev) => {
-                          const next = new Set(prev);
-                          next.delete(tc.id);
-                          return next;
-                        });
-                        void deleteTestCase(tc.id);
-                      }}
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
+
+              {/* Grouped Test Suite Accordions + Ungrouped */}
+              <div className="flex flex-col gap-2">
+                {(() => {
+                  const suites = activeProject.suites || [];
+                  const suiteIds = new Set(suites.map((s) => s.id));
+                  const groups = [
+                    ...suites.map((s) => ({
+                      id: s.id,
+                      name: s.name,
+                      isUngrouped: false,
+                      items: activeProject.testCases.filter((tc) => tc.suiteId === s.id)
+                    })),
+                    {
+                      id: '__ungrouped__',
+                      name: 'Ungrouped',
+                      isUngrouped: true,
+                      items: activeProject.testCases.filter((tc) => !tc.suiteId || !suiteIds.has(tc.suiteId))
+                    }
+                  ].filter((g) => !g.isUngrouped || g.items.length > 0 || suites.length === 0);
+
+                  return groups.map((group) => {
+                    const isCollapsed = collapsedSuites.has(group.id);
+                    const passedCount = group.items.filter((tc) => tc.lastRunStatus === 'passed').length;
+                    const failedCount = group.items.filter((tc) => tc.lastRunStatus === 'failed').length;
+
+                    return (
+                      <div
+                        key={group.id}
+                        className="rounded-lg border border-[var(--border)] bg-[var(--bg-surface)]"
+                      >
+                        <div
+                          className="group/suite flex cursor-pointer items-center justify-between gap-1.5 rounded-t-lg px-2 py-1.5 text-[11.5px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                          onClick={() => {
+                            setCollapsedSuites((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(group.id)) next.delete(group.id);
+                              else next.add(group.id);
+                              return next;
+                            });
+                          }}
+                        >
+                          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                            {isCollapsed ? (
+                              <ChevronRight size={13} className="shrink-0 text-[var(--text-muted)]" />
+                            ) : (
+                              <ChevronDown size={13} className="shrink-0 text-[var(--text-muted)]" />
+                            )}
+                            <Folder size={13} className="shrink-0 text-[var(--text-muted)]" />
+                            <InlineEditableText
+                              value={group.name}
+                              onCommit={(next) => {
+                                if (group.isUngrouped) {
+                                  if (next === 'Ungrouped') return;
+                                  return createSuite(
+                                    next,
+                                    undefined,
+                                    group.items.map((tc) => tc.id)
+                                  );
+                                }
+                                return renameSuite(group.id, next);
+                              }}
+                              className="flex-1"
+                              title={
+                                group.isUngrouped
+                                  ? 'Klik untuk jadikan Test Suite baru (semua TC Ungrouped ikut dipindahkan)'
+                                  : 'Klik untuk ubah nama suite (simpan 5s setelah blur)'
+                              }
+                            />
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1">
+                            <span className="text-[10px] font-medium tabular-nums text-[var(--text-muted)]">
+                              {group.items.length}
+                            </span>
+                            {passedCount > 0 && (
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#10b981]" title={`${passedCount} passed`} />
+                            )}
+                            {failedCount > 0 && (
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#ef4444]" title={`${failedCount} failed`} />
+                            )}
+                            {!group.isUngrouped && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="icon-btn !p-0.5 opacity-60 hover:opacity-100"
+                                  title="Tambah TC ke suite ini"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setTargetSuiteIdForNewTc(group.id);
+                                    setCollapsedSuites((prev) => {
+                                      const next = new Set(prev);
+                                      next.delete(group.id);
+                                      return next;
+                                    });
+                                  }}
+                                >
+                                  <Plus size={11} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-btn !p-0.5 opacity-60 hover:opacity-100"
+                                  title="Hapus suite (TC pindah ke Ungrouped)"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (targetSuiteIdForNewTc === group.id) setTargetSuiteIdForNewTc('');
+                                    void deleteSuite(group.id);
+                                  }}
+                                >
+                                  <Trash2 size={10} />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        {!isCollapsed && (
+                          <ul className="list border-t border-[var(--border)] p-1">
+                            {group.items.length === 0 ? (
+                              <li className="cursor-default px-2 py-2 text-[11px] font-normal text-[var(--text-muted)] hover:bg-transparent">
+                                Belum ada TC di suite ini
+                              </li>
+                            ) : (
+                              group.items.map((tc) => {
+                                const isActive = tc.id === activeTestCaseId;
+                                return (
+                                  <li
+                                    key={tc.id}
+                                    className={isActive ? 'active' : ''}
+                                    onClick={() => {
+                                      setActiveTestCase(tc.id);
+                                      if (tab === 'dashboard') setTab('steps');
+                                    }}
+                                  >
+                                    <div className="tc-item">
+                                      <input
+                                        type="checkbox"
+                                        className="shrink-0"
+                                        checked={selectedTcIds.has(tc.id)}
+                                        onClick={(e) => e.stopPropagation()}
+                                        onChange={(e) => {
+                                          setSelectedTcIds((prev) => {
+                                            const next = new Set(prev);
+                                            if (e.target.checked) next.add(tc.id);
+                                            else next.delete(tc.id);
+                                            return next;
+                                          });
+                                        }}
+                                      />
+                                      <span className={`dot ${tc.lastRunStatus}`} />
+                                      <InlineEditableText
+                                        value={tc.name}
+                                        prefix={<span className="text-[var(--text-muted)]">{tc.scenarioCode}:</span>}
+                                        editOnDoubleClick={!isActive}
+                                        onCommit={(next) => renameTestCase(tc.id, next)}
+                                        className="flex-1"
+                                        title="Klik untuk ubah nama test case (simpan 5s setelah blur)"
+                                      />
+                                    </div>
+                                    <button
+                                      className="icon-btn"
+                                      title="Hapus test case"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setSelectedTcIds((prev) => {
+                                          const next = new Set(prev);
+                                          next.delete(tc.id);
+                                          return next;
+                                        });
+                                        void deleteTestCase(tc.id);
+                                      }}
+                                    >
+                                      <Trash2 size={12} />
+                                    </button>
+                                  </li>
+                                );
+                              })
+                            )}
+                          </ul>
+                        )}
+                      </div>
+                    );
+                  });
+                })()}
+              </div>
             </div>
           )}
         </div>
@@ -778,15 +1029,54 @@ export function App() {
       <main className="workspace">
         {/* Global Topbar (TestDino style: Breadcrumb left, Search Ctrl+K + Theme Toggle right) */}
         <header className="topbar">
-          <div className="flex min-w-0 items-center gap-2 text-[13px]">
+          <div className="flex min-w-0 flex-1 items-center gap-2 text-[13px]">
             <PanelLeft size={15} className="shrink-0 text-[var(--text-muted)]" />
-            <span className="truncate text-[var(--text-muted)]">
-              {activeProject?.name || 'Workspace'}
-            </span>
+            {activeProject ? (
+              <InlineEditableText
+                value={activeProject.name}
+                onCommit={(next) => renameProject(activeProject.id, next)}
+                className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                inputClassName="!h-7 !text-[13px] !min-w-[140px]"
+                title="Klik untuk ubah nama project"
+              />
+            ) : (
+              <span className="truncate text-[var(--text-muted)]">Workspace</span>
+            )}
             <span className="text-[var(--text-muted)]">/</span>
-            <span className="truncate font-semibold text-[var(--text-primary)]">
-              {tabLabelMap[tab]}
-            </span>
+            {activeProject && activeTestCase ? (
+              (() => {
+                const activeSuite = (activeProject.suites || []).find(
+                  (s) => s.id === activeTestCase.suiteId
+                );
+                const suiteName = activeSuite?.name || 'Ungrouped';
+                const ungroupedIds = activeProject.testCases
+                  .filter(
+                    (tc) =>
+                      !tc.suiteId ||
+                      !(activeProject.suites || []).some((s) => s.id === tc.suiteId)
+                  )
+                  .map((tc) => tc.id);
+                return (
+                  <InlineEditableText
+                    value={suiteName}
+                    onCommit={(next) => {
+                      if (activeSuite) {
+                        return renameSuite(activeSuite.id, next);
+                      }
+                      if (next === 'Ungrouped') return;
+                      return createSuite(next, undefined, ungroupedIds);
+                    }}
+                    className="font-semibold text-[var(--text-primary)]"
+                    inputClassName="!h-7 !text-[13px] !font-semibold !min-w-[150px]"
+                    title="Klik untuk ubah nama test suite"
+                  />
+                );
+              })()
+            ) : (
+              <span className="truncate font-semibold text-[var(--text-primary)]">
+                {tabLabelMap[tab]}
+              </span>
+            )}
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
@@ -816,16 +1106,48 @@ export function App() {
         {/* Active TC Context Bar (shown outside Dashboard for fast actions) */}
         {tab !== 'dashboard' && (
           <div className="context-bar">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <h1 className="m-0 truncate text-[15px] font-semibold text-[var(--text-primary)]">
-                {activeTestCase
-                  ? `${activeTestCase.scenarioCode} — ${activeTestCase.name}`
-                  : activeProject?.name || 'Pilih atau buat Project'}
+                {activeTestCase ? (
+                  <InlineEditableText
+                    value={activeTestCase.name}
+                    prefix={<span className="text-[var(--text-muted)]">{activeTestCase.scenarioCode} —</span>}
+                    onCommit={(next) => renameTestCase(activeTestCase.id, next)}
+                    inputClassName="!h-7 !text-[14px] !font-semibold !min-w-[220px]"
+                    title="Klik untuk ubah nama test case (simpan otomatis 5s setelah blur)"
+                  />
+                ) : activeProject ? (
+                  <InlineEditableText
+                    value={activeProject.name}
+                    onCommit={(next) => renameProject(activeProject.id, next)}
+                    inputClassName="!h-7 !text-[14px] !font-semibold !min-w-[180px]"
+                    title="Klik untuk ubah nama project (simpan otomatis 5s setelah blur)"
+                  />
+                ) : (
+                  'Pilih atau buat Project'
+                )}
               </h1>
               {activeProject && <div className="subtitle truncate">{activeProject.baseUrl}</div>}
             </div>
 
             <div className="controls">
+              {activeProject && activeTestCase && (
+                <select
+                  value={activeTestCase.suiteId || ''}
+                  onChange={(e) =>
+                    void assignTestCaseSuite(activeTestCase.id, e.target.value || null)
+                  }
+                  title="Assign Test Case ke Test Suite"
+                  className="!max-w-[160px]"
+                >
+                  <option value="">Ungrouped</option>
+                  {(activeProject.suites || []).map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              )}
               <select
                 value={lang}
                 onChange={(e) => setLang(e.target.value as AppLang)}
@@ -1254,6 +1576,7 @@ ${activeTestCase.steps
           {tab === 'batch' && activeProject && (
             <BatchRunPanel
               projectId={activeProject.id}
+              suites={activeProject.suites || []}
               testCases={activeProject.testCases || []}
               runHistory={activeProject.runHistory || []}
               authHeaders={authHeaders}

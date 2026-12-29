@@ -27,11 +27,18 @@ interface WorkspaceState {
   setActiveProject: (id: string) => void;
   setActiveTestCase: (id: string) => void;
   createProject: (name: string, baseUrl: string) => Promise<void>;
+  renameProject: (projectId: string, name: string) => Promise<void>;
   deleteProject: (id: string) => Promise<void>;
   updateProject: (project: Project) => Promise<void>;
-  createTestCase: (name: string, code: string) => Promise<void>;
+  createTestCase: (name: string, code: string, suiteId?: string | null) => Promise<void>;
+  renameTestCase: (testCaseId: string, name: string) => Promise<void>;
   deleteTestCase: (id: string) => Promise<void>;
   deleteTestCases: (ids: string[]) => Promise<void>;
+  createSuite: (name: string, description?: string, assignTestCaseIds?: string[]) => Promise<void>;
+  renameSuite: (suiteId: string, name: string) => Promise<void>;
+  deleteSuite: (suiteId: string) => Promise<void>;
+  assignTestCaseSuite: (testCaseId: string, suiteId: string | null) => Promise<void>;
+  assignTestCasesSuite: (testCaseIds: string[], suiteId: string | null) => Promise<void>;
   updateSteps: (testCaseId: string, steps: TestStep[]) => Promise<void>;
   runActiveTestCase: (browserType?: BrowserType) => Promise<void>;
   pauseRun: () => Promise<void>;
@@ -155,6 +162,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set({ activeProjectId: id, activeTestCaseId: null });
   },
 
+  renameProject: async (projectId, name) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const now = Date.now();
+    const next = get().projects.map((p) =>
+      p.id === projectId ? { ...p, name: trimmed, updatedAt: now } : p
+    );
+    await get().saveWorkspace(next);
+  },
+
   deleteProject: async (id) => {
     const next = get().projects.filter((p) => p.id !== id);
     await get().saveWorkspace(next);
@@ -172,7 +189,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     await get().saveWorkspace(next);
   },
 
-  createTestCase: async (name, code) => {
+  createTestCase: async (name, code, suiteId = null) => {
     const projId = get().activeProjectId;
     if (!projId) return;
     const now = Date.now();
@@ -183,6 +200,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const tc: TestCase = {
       id: tcId,
       projectId: projId,
+      suiteId: suiteId ?? null,
       module: 'Core',
       scenarioCode: code.trim() || `TS-${String(proj.testCases.length + 1).padStart(3, '0')}`,
       name: name.trim(),
@@ -210,6 +228,25 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     );
     await get().saveWorkspace(next);
     set({ activeTestCaseId: tcId });
+  },
+
+  renameTestCase: async (testCaseId, name) => {
+    const projId = get().activeProjectId;
+    const trimmed = name.trim();
+    if (!projId || !trimmed) return;
+    const now = Date.now();
+    const next = get().projects.map((p) =>
+      p.id === projId
+        ? {
+            ...p,
+            testCases: p.testCases.map((tc) =>
+              tc.id === testCaseId ? { ...tc, name: trimmed, updatedAt: now } : tc
+            ),
+            updatedAt: now
+          }
+        : p
+    );
+    await get().saveWorkspace(next);
   },
 
   deleteTestCase: async (id) => {
@@ -241,6 +278,113 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       activeTestCaseId:
         curActive && !idSet.has(curActive) ? curActive : updatedProj?.testCases?.[0]?.id || null
     });
+  },
+
+  createSuite: async (name, description, assignTestCaseIds) => {
+    const projId = get().activeProjectId;
+    const trimmed = name.trim();
+    if (!projId || !trimmed) return;
+    const now = Date.now();
+    const suiteId = `suite_${Math.random().toString(36).slice(2, 10)}`;
+    const suite = {
+      id: suiteId,
+      projectId: projId,
+      name: trimmed,
+      description: description?.trim() || undefined,
+      createdAt: now,
+      updatedAt: now
+    };
+    const idSet = assignTestCaseIds && assignTestCaseIds.length > 0 ? new Set(assignTestCaseIds) : null;
+    const next = get().projects.map((p) =>
+      p.id === projId
+        ? {
+            ...p,
+            suites: [...(p.suites || []), suite],
+            testCases: idSet
+              ? p.testCases.map((tc) =>
+                  idSet.has(tc.id) ? { ...tc, suiteId, updatedAt: now } : tc
+                )
+              : p.testCases,
+            updatedAt: now
+          }
+        : p
+    );
+    await get().saveWorkspace(next);
+  },
+
+  renameSuite: async (suiteId, name) => {
+    const projId = get().activeProjectId;
+    const trimmed = name.trim();
+    if (!projId || !trimmed) return;
+    const now = Date.now();
+    const next = get().projects.map((p) =>
+      p.id === projId
+        ? {
+            ...p,
+            suites: (p.suites || []).map((s) =>
+              s.id === suiteId ? { ...s, name: trimmed, updatedAt: now } : s
+            ),
+            updatedAt: now
+          }
+        : p
+    );
+    await get().saveWorkspace(next);
+  },
+
+  deleteSuite: async (suiteId) => {
+    const projId = get().activeProjectId;
+    if (!projId) return;
+    const now = Date.now();
+    const next = get().projects.map((p) =>
+      p.id === projId
+        ? {
+            ...p,
+            suites: (p.suites || []).filter((s) => s.id !== suiteId),
+            testCases: p.testCases.map((tc) =>
+              tc.suiteId === suiteId ? { ...tc, suiteId: null, updatedAt: now } : tc
+            ),
+            updatedAt: now
+          }
+        : p
+    );
+    await get().saveWorkspace(next);
+  },
+
+  assignTestCaseSuite: async (testCaseId, suiteId) => {
+    const projId = get().activeProjectId;
+    if (!projId) return;
+    const now = Date.now();
+    const next = get().projects.map((p) =>
+      p.id === projId
+        ? {
+            ...p,
+            testCases: p.testCases.map((tc) =>
+              tc.id === testCaseId ? { ...tc, suiteId, updatedAt: now } : tc
+            ),
+            updatedAt: now
+          }
+        : p
+    );
+    await get().saveWorkspace(next);
+  },
+
+  assignTestCasesSuite: async (testCaseIds, suiteId) => {
+    const projId = get().activeProjectId;
+    if (!projId || testCaseIds.length === 0) return;
+    const idSet = new Set(testCaseIds);
+    const now = Date.now();
+    const next = get().projects.map((p) =>
+      p.id === projId
+        ? {
+            ...p,
+            testCases: p.testCases.map((tc) =>
+              idSet.has(tc.id) ? { ...tc, suiteId, updatedAt: now } : tc
+            ),
+            updatedAt: now
+          }
+        : p
+    );
+    await get().saveWorkspace(next);
   },
 
   updateSteps: async (testCaseId, steps) => {

@@ -101,42 +101,55 @@ export function DashboardPanel({
     };
   }, [testCases, filteredRuns]);
 
-  // Left card: Latest Runs grouped by Test Case
+  // Left card: Suite Summary (like Branch Summary in Gambar 2)
   const latestSummary = useMemo(() => {
+    const suites = project.suites || [];
     const tcMap = new Map<string, TestCase>(testCases.map((tc) => [tc.id, tc]));
+    const suiteNameMap = new Map<string, string>(suites.map((s) => [s.id, s.name]));
     const grouped = new Map<
       string,
-      { tcId: string; label: string; runs: number; passed: number; latestAt: number; latestStatus: RunSummary['status'] }
+      { id: string; label: string; runs: number; passed: number; failed: number; latestAt: number; tcCount: number }
     >();
+
+    // Seed suites so empty suites are still visible
+    for (const s of suites) {
+      grouped.set(s.id, {
+        id: s.id,
+        label: s.name,
+        runs: 0,
+        passed: 0,
+        failed: 0,
+        latestAt: 0,
+        tcCount: testCases.filter((tc) => tc.suiteId === s.id).length
+      });
+    }
 
     for (const r of filteredRuns) {
       const tc = tcMap.get(r.testCaseId);
-      const label = tc ? `${tc.scenarioCode || 'TC'} — ${tc.name}` : r.scenarioName || r.testCaseId;
-      const existing = grouped.get(r.testCaseId);
+      const key = tc?.suiteId && suiteNameMap.has(tc.suiteId) ? tc.suiteId : 'ungrouped';
+      const label = key === 'ungrouped' ? 'Ungrouped' : suiteNameMap.get(key) || 'Ungrouped';
       const ts = r.finishedAt || r.startedAt || 0;
-      if (!existing) {
-        grouped.set(r.testCaseId, {
-          tcId: r.testCaseId,
-          label,
-          runs: 1,
-          passed: r.status === 'passed' ? 1 : 0,
-          latestAt: ts,
-          latestStatus: r.status
-        });
-      } else {
-        existing.runs += 1;
-        if (r.status === 'passed') existing.passed += 1;
-        if (ts >= existing.latestAt) {
-          existing.latestAt = ts;
-          existing.latestStatus = r.status;
-        }
-      }
+      const cur = grouped.get(key) || {
+        id: key,
+        label,
+        runs: 0,
+        passed: 0,
+        failed: 0,
+        latestAt: 0,
+        tcCount: testCases.filter((t) => (key === 'ungrouped' ? !t.suiteId : t.suiteId === key)).length
+      };
+      cur.runs += 1;
+      if (r.status === 'passed') cur.passed += 1;
+      else cur.failed += 1;
+      if (ts >= cur.latestAt) cur.latestAt = ts;
+      grouped.set(key, cur);
     }
 
     return Array.from(grouped.values())
-      .sort((a, b) => b.latestAt - a.latestAt)
+      .filter((g) => g.tcCount > 0 || g.runs > 0)
+      .sort((a, b) => b.latestAt - a.latestAt || b.tcCount - a.tcCount)
       .slice(0, 6);
-  }, [testCases, filteredRuns]);
+  }, [project.suites, testCases, filteredRuns]);
 
   // Right card: Most Flaky / Failed Tests
   const flakyTests = useMemo(() => {
@@ -340,7 +353,7 @@ export function DashboardPanel({
         <div className="card flex flex-col !p-5">
           <div className="mb-3 flex items-center justify-between">
             <h3 className="!m-0 text-[15px] font-semibold text-[var(--text-primary)]">
-              Latest Run Summary
+              Suite Summary
             </h3>
             <button
               type="button"
@@ -353,18 +366,18 @@ export function DashboardPanel({
 
           {latestSummary.length === 0 ? (
             <div className="flex flex-1 items-center justify-center py-10 text-[12.5px] text-[var(--text-muted)]">
-              Belum ada riwayat eksekusi pada periode ini.
+              Belum ada suite atau riwayat eksekusi pada periode ini.
             </div>
           ) : (
             <div className="flex flex-col divide-y divide-[var(--border)]">
               {latestSummary.map((item) => {
                 const passPct = item.runs > 0 ? Math.round((item.passed / item.runs) * 100) : 0;
-                const isPassed = item.latestStatus === 'passed';
+                const isPassed = item.runs > 0 && item.failed === 0;
                 return (
                   <button
-                    key={item.tcId}
+                    key={item.id}
                     type="button"
-                    onClick={() => onSelectTestCase(item.tcId)}
+                    onClick={onOpenBatchRun}
                     className="flex w-full cursor-pointer items-center justify-between gap-3 border-0 bg-transparent py-3 text-left transition-colors hover:bg-[var(--bg-canvas)]"
                   >
                     <div className="flex min-w-0 items-start gap-2.5">
@@ -374,17 +387,22 @@ export function DashboardPanel({
                           {item.label}
                         </div>
                         <div className="text-[11.5px] text-[var(--text-muted)]">
-                          {item.runs} {item.runs === 1 ? 'run' : 'runs'} · last {formatRelativeTime(item.latestAt)}
+                          {item.tcCount} TC · {item.runs} {item.runs === 1 ? 'run' : 'runs'}
+                          {item.latestAt > 0 ? ` · last ${formatRelativeTime(item.latestAt)}` : ''}
                         </div>
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-2.5">
                       <span className="text-[12px] tabular-nums text-[var(--text-muted)]">
-                        {passPct}% pass
+                        {item.runs > 0 ? `${passPct}% pass` : '—'}
                       </span>
-                      <span className={isPassed ? 'pill-passed' : 'pill-failed'}>
-                        {isPassed ? 'Passed' : 'Failed'}
-                      </span>
+                      {item.runs === 0 ? (
+                        <span className="pill-neutral">Untested</span>
+                      ) : (
+                        <span className={isPassed ? 'pill-passed' : 'pill-failed'}>
+                          {isPassed ? 'Passed' : 'Failed'}
+                        </span>
+                      )}
                     </div>
                   </button>
                 );

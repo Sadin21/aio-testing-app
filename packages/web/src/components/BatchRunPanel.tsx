@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Play, Square, CheckCircle2, XCircle, Clock, ArrowRight } from 'lucide-react';
-import type { RunSummary, TestCase } from '../types';
+import type { RunSummary, TestCase, TestSuite } from '../types';
 import { StepDetailCard } from './StepDetailCard';
 
 interface Props {
   projectId: string;
+  suites: TestSuite[];
   testCases: TestCase[];
   runHistory: RunSummary[];
   authHeaders: Record<string, string>;
@@ -15,6 +16,7 @@ interface Props {
 
 export function BatchRunPanel({
   projectId,
+  suites,
   testCases,
   runHistory,
   authHeaders,
@@ -26,6 +28,7 @@ export function BatchRunPanel({
   const [showBrowser, setShowBrowser] = useState(true);
   const [running, setRunning] = useState(false);
   const [filter, setFilter] = useState<'all' | 'passed' | 'failed'>('all');
+  const [suiteFilter, setSuiteFilter] = useState<string>('all');
   const [selectedRun, setSelectedRun] = useState<RunSummary | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [progress, setProgress] = useState<{
@@ -49,27 +52,38 @@ export function BatchRunPanel({
     return map;
   }, [runHistory, liveRuns]);
 
+  const suiteNameMap = useMemo(
+    () => new Map<string, string>((suites || []).map((s) => [s.id, s.name])),
+    [suites]
+  );
+
+  const scopedTestCases = useMemo(() => {
+    if (suiteFilter === 'all') return testCases;
+    if (suiteFilter === 'ungrouped') return testCases.filter((tc) => !tc.suiteId);
+    return testCases.filter((tc) => tc.suiteId === suiteFilter);
+  }, [testCases, suiteFilter]);
+
   const orderedRuns = useMemo(() => {
-    const items: Array<{ tc: TestCase; run: RunSummary | null }> = testCases.map((tc) => ({
+    const items: Array<{ tc: TestCase; run: RunSummary | null }> = scopedTestCases.map((tc) => ({
       tc,
       run: latestByTc.get(tc.id) || null
     }));
     if (filter === 'passed') return items.filter((i) => i.run?.status === 'passed');
     if (filter === 'failed') return items.filter((i) => i.run && i.run.status !== 'passed');
     return items;
-  }, [testCases, latestByTc, filter]);
+  }, [scopedTestCases, latestByTc, filter]);
 
   const summaryCounts = useMemo(() => {
     let passed = 0;
     let failed = 0;
-    for (const tc of testCases) {
+    for (const tc of scopedTestCases) {
       const r = latestByTc.get(tc.id);
       if (!r) continue;
       if (r.status === 'passed') passed++;
       else failed++;
     }
-    return { total: testCases.length, passed, failed, ran: passed + failed };
-  }, [testCases, latestByTc]);
+    return { total: scopedTestCases.length, passed, failed, ran: passed + failed };
+  }, [scopedTestCases, latestByTc]);
 
   useEffect(() => {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -107,14 +121,14 @@ export function BatchRunPanel({
   }, [projectId, testCases.length]);
 
   const handleRunAll = async () => {
-    if (testCases.length === 0) return;
+    if (scopedTestCases.length === 0) return;
     setRunning(true);
     setLiveRuns([]);
     setSelectedRun(null);
     setMsg(null);
     setProgress({
       completed: 0,
-      total: testCases.length,
+      total: scopedTestCases.length,
       passed: 0,
       failed: 0,
       currentCode: '',
@@ -125,7 +139,7 @@ export function BatchRunPanel({
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({
-          testCaseIds: testCases.map((t) => t.id),
+          testCaseIds: scopedTestCases.map((t) => t.id),
           concurrency,
           headless: !showBrowser
         })
@@ -169,6 +183,23 @@ export function BatchRunPanel({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select
+            className="!h-8 !w-auto !max-w-[190px] !text-[12px]"
+            value={suiteFilter}
+            disabled={running}
+            onChange={(e) => setSuiteFilter(e.target.value)}
+            title="Filter & jalankan berdasarkan Test Suite"
+          >
+            <option value="all">Semua Suite ({testCases.length})</option>
+            {(suites || []).map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} ({testCases.filter((tc) => tc.suiteId === s.id).length})
+              </option>
+            ))}
+            <option value="ungrouped">
+              Ungrouped ({testCases.filter((tc) => !tc.suiteId).length})
+            </option>
+          </select>
+          <select
             className="!h-8 !w-[112px] !text-[12px]"
             value={concurrency}
             disabled={running}
@@ -190,10 +221,15 @@ export function BatchRunPanel({
           </label>
           <button
             className="btn success"
-            disabled={running || testCases.length === 0}
+            disabled={running || scopedTestCases.length === 0}
             onClick={() => void handleRunAll()}
           >
-            <Play size={13} /> {running ? 'Running...' : `Run All (${testCases.length} TC)`}
+            <Play size={13} />{' '}
+            {running
+              ? 'Running...'
+              : suiteFilter === 'all'
+                ? `Run All (${scopedTestCases.length} TC)`
+                : `Run Suite (${scopedTestCases.length} TC)`}
           </button>
           {running && (
             <button className="btn danger" onClick={() => void handleStop()}>
@@ -306,8 +342,13 @@ export function BatchRunPanel({
                         )}
                       </td>
                       <td>
-                        <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-medium text-[var(--text-primary)]">
                           <code className="font-mono text-[11.5px] font-semibold">{tc.scenarioCode}</code> — {tc.name}
+                          {suiteFilter === 'all' && tc.suiteId && suiteNameMap.get(tc.suiteId) && (
+                            <span className="pill-neutral !px-1.5 !py-0 !text-[10px]">
+                              {suiteNameMap.get(tc.suiteId)}
+                            </span>
+                          )}
                         </div>
                         {failedStep && (
                           <div className="mt-0.5 text-[11.5px] text-[var(--danger)]">

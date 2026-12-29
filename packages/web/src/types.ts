@@ -124,6 +124,15 @@ export interface RunSummary {
   stepResults: StepResult[];
 }
 
+export interface TestSuite {
+  id: string;
+  projectId: string;
+  name: string;
+  description?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -133,7 +142,7 @@ export interface Project {
   projectType: 'web' | 'api' | 'hybrid';
   environment: Record<string, string>;
   settings: ProjectSettings;
-  suites: unknown[];
+  suites: TestSuite[];
   testCases: TestCase[];
   runHistory?: RunSummary[];
   createdAt: number;
