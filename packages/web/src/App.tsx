@@ -32,7 +32,8 @@ import {
   ChevronRight,
   ChevronDown,
   Pencil,
-  GripVertical
+  GripVertical,
+  Download
 } from 'lucide-react';
 import { useWorkspaceStore } from './store';
 import type { BrowserType, ExploratoryStatus, StepType, TestStep } from './types';
@@ -547,7 +548,8 @@ export function App() {
     results: t.results,
     batch: 'Batch Run',
     schedules: t.schedules,
-    api: t.apiExport,
+    api: 'API Runner',
+    export: 'Export & CI',
     settings: t.settings,
     tutorial: t.guide
   };
@@ -1348,7 +1350,10 @@ export function App() {
               <Clock size={14} /> {t.schedules}
             </button>
             <button className={tab === 'api' ? 'active' : ''} onClick={() => setTab('api')}>
-              <Code2 size={14} /> {t.apiExport}
+              <Code2 size={14} /> API Runner
+            </button>
+            <button className={tab === 'export' ? 'active' : ''} onClick={() => setTab('export')}>
+              <Download size={14} /> Export &amp; CI
             </button>
             <button className={tab === 'settings' ? 'active' : ''} onClick={() => setTab('settings')}>
               <Settings size={14} /> {t.settings}
@@ -2004,92 +2009,115 @@ tc.test('Status 200', () => expect(res.status).toBe(200));`}</pre>
                   {extractMsg && <div className="muted">{extractMsg}</div>}
                 </div>
               )}
+            </div>
+          )}
 
-              <h4>Export & Bundle (F-04, F-17, F-18, F-20)</h4>
-              <div className="form-row" style={{ flexWrap: 'wrap' }}>
-                {activeTestCase && (
+          {tab === 'export' && activeProject && (
+            <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-4">
+              <div className="card !p-5">
+                <div className="mb-3">
+                  <h3 className="!m-0">Export &amp; Bundle</h3>
+                  <p className="mt-0.5 mb-0 text-[12px] text-[var(--text-muted)]">
+                    Unduh atau impor daftar Test Case serta buka laporan hasil pengujian dalam berbagai format.
+                  </p>
+                </div>
+                <div className="form-row flex-wrap !mb-0">
+                  {activeTestCase && (
+                    <a
+                      className="btn"
+                      href={`/api/projects/${activeProject.id}/export-bdd/${activeTestCase.id}`}
+                    >
+                      Download .feature (BDD)
+                    </a>
+                  )}
+                  <a className="btn" href={`/api/projects/${activeProject.id}/export-csv${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                    Download Excel CSV
+                  </a>
+                  <a className="btn primary" href={`/api/projects/${activeProject.id}/export-xlsx${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                    Download .xlsx (Binary)
+                  </a>
+                  <label className="btn cursor-pointer">
+                    <Upload size={13} /> Import .xlsx
+                    <input
+                      type="file"
+                      accept=".xlsx"
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void handleImportXlsx(f);
+                        e.currentTarget.value = '';
+                      }}
+                    />
+                  </label>
+                  <a className="btn" href={`/api/projects/${activeProject.id}/export-format/testrail-csv${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                    TestRail CSV
+                  </a>
+                  <a className="btn" href={`/api/projects/${activeProject.id}/export-format/testrail-xml${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                    TestRail XML
+                  </a>
+                  <a className="btn" href={`/api/projects/${activeProject.id}/export-format/tsv${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                    TSV
+                  </a>
+                  <a className="btn" href={`/api/projects/${activeProject.id}/export-format/markdown${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                    Markdown QA Matrix
+                  </a>
                   <a
                     className="btn"
-                    href={`/api/projects/${activeProject.id}/export-bdd/${activeTestCase.id}`}
+                    href={`/api/projects/${activeProject.id}/export-report-html${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}
+                    target="_blank"
+                    rel="noreferrer"
                   >
-                    Download .feature (BDD)
+                    Open HTML / PDF Report
                   </a>
-                )}
-                <a className="btn" href={`/api/projects/${activeProject.id}/export-csv${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
-                  Download Excel CSV
-                </a>
-                <a className="btn primary" href={`/api/projects/${activeProject.id}/export-xlsx${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
-                  Download .xlsx (Binary)
-                </a>
-                <label className="btn" style={{ cursor: 'pointer' }}>
-                  <Upload size={13} /> Import .xlsx
-                  <input
-                    type="file"
-                    accept=".xlsx"
-                    style={{ display: 'none' }}
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void handleImportXlsx(f);
-                      e.currentTarget.value = '';
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      void fetch(`/api/projects/${activeProject.id}/export-playwright`, {
+                        method: 'POST',
+                        headers: authHeaders
+                      })
+                        .then((r) => r.json())
+                        .then((d: { success?: boolean; targetDir?: string; files?: unknown[] }) => {
+                          setExportMsg(
+                            d.success
+                              ? `Playwright project diekspor (${d.files?.length || 0} file) ke: ${d.targetDir}`
+                              : 'Gagal export Playwright project'
+                          );
+                        });
                     }}
-                  />
-                </label>
-                <a className="btn" href={`/api/projects/${activeProject.id}/export-format/testrail-csv${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
-                  TestRail CSV
-                </a>
-                <a className="btn" href={`/api/projects/${activeProject.id}/export-format/testrail-xml${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
-                  TestRail XML
-                </a>
-                <a className="btn" href={`/api/projects/${activeProject.id}/export-format/tsv${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
-                  TSV
-                </a>
-                <a className="btn" href={`/api/projects/${activeProject.id}/export-format/markdown${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
-                  Markdown QA Matrix
-                </a>
-                <a
-                  className="btn"
-                  href={`/api/projects/${activeProject.id}/export-report-html${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Open HTML / PDF Report
-                </a>
-                <button
-                  className="btn"
-                  onClick={() => {
-                    void fetch(`/api/projects/${activeProject.id}/export-playwright`, {
-                      method: 'POST',
-                      headers: authHeaders
-                    })
-                      .then((r) => r.json())
-                      .then((d: { success?: boolean; targetDir?: string; files?: unknown[] }) => {
-                        setExportMsg(
-                          d.success
-                            ? `Playwright project diekspor (${d.files?.length || 0} file) ke: ${d.targetDir}`
-                            : 'Gagal export Playwright project'
-                        );
-                      });
-                  }}
-                >
-                  Export Playwright Project
-                </button>
+                  >
+                    Export Playwright Project
+                  </button>
+                </div>
+                {exportMsg && (
+                  <div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] px-3 py-2 text-[12px] text-[var(--text-secondary)]">
+                    {exportMsg}
+                  </div>
+                )}
               </div>
-              <h4 style={{ marginTop: 12 }}>Export CI/CD YAML</h4>
-              <div className="form-row" style={{ flexWrap: 'wrap' }}>
-                <a className="btn" href={`/api/projects/${activeProject.id}/export-ci/github${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
-                  GitHub Actions
-                </a>
-                <a className="btn" href={`/api/projects/${activeProject.id}/export-ci/gitlab${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
-                  GitLab CI
-                </a>
-                <a className="btn" href={`/api/projects/${activeProject.id}/export-ci/jenkins${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
-                  Jenkinsfile
-                </a>
-                <a className="btn" href={`/api/projects/${activeProject.id}/export-ci/bitbucket${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
-                  Bitbucket Pipelines
-                </a>
+
+              <div className="card !p-5">
+                <div className="mb-3">
+                  <h3 className="!m-0">Export CI/CD YAML</h3>
+                  <p className="mt-0.5 mb-0 text-[12px] text-[var(--text-muted)]">
+                    Template konfigurasi pipeline siap pakai untuk menjalankan test otomatis di server CI/CD.
+                  </p>
+                </div>
+                <div className="form-row flex-wrap !mb-0">
+                  <a className="btn" href={`/api/projects/${activeProject.id}/export-ci/github${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                    GitHub Actions
+                  </a>
+                  <a className="btn" href={`/api/projects/${activeProject.id}/export-ci/gitlab${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                    GitLab CI
+                  </a>
+                  <a className="btn" href={`/api/projects/${activeProject.id}/export-ci/jenkins${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                    Jenkinsfile
+                  </a>
+                  <a className="btn" href={`/api/projects/${activeProject.id}/export-ci/bitbucket${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                    Bitbucket Pipelines
+                  </a>
+                </div>
               </div>
-              {exportMsg && <div className="muted" style={{ marginTop: 8 }}>{exportMsg}</div>}
             </div>
           )}
 

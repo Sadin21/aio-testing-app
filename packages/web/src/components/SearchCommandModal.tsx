@@ -10,6 +10,7 @@ import {
   Settings,
   BookOpen,
   Code2,
+  Download,
   X
 } from 'lucide-react';
 import type { TestCase } from '../types';
@@ -22,6 +23,7 @@ export type AppTab =
   | 'batch'
   | 'schedules'
   | 'api'
+  | 'export'
   | 'settings'
   | 'tutorial';
 
@@ -40,7 +42,8 @@ const NAV_ITEMS: Array<{ id: AppTab; label: string; group: string; icon: React.R
   { id: 'results', label: 'Results & History', group: 'Insights', icon: <History size={14} /> },
   { id: 'batch', label: 'Batch Run', group: 'Explorer', icon: <Play size={14} /> },
   { id: 'schedules', label: 'Schedules & CI', group: 'Automation', icon: <Clock size={14} /> },
-  { id: 'api', label: 'API & Export', group: 'Tools', icon: <Code2 size={14} /> },
+  { id: 'api', label: 'API Runner', group: 'Tools', icon: <Code2 size={14} /> },
+  { id: 'export', label: 'Export & CI', group: 'Tools', icon: <Download size={14} /> },
   { id: 'settings', label: 'Settings & Env', group: 'General', icon: <Settings size={14} /> },
   { id: 'tutorial', label: 'Panduan', group: 'Help', icon: <BookOpen size={14} /> }
 ];
