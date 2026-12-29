@@ -138,7 +138,7 @@ export function InlineEditableText({
 
   return (
     <span
-      className={`inline-flex min-w-0 max-w-full cursor-text items-center gap-1.5 rounded px-0.5 transition-colors hover:bg-[var(--bg-subtle)] ${className}`}
+      className={`inline-flex min-w-0 max-w-full cursor-text items-center gap-1 overflow-hidden rounded px-0.5 transition-colors hover:bg-[var(--bg-subtle)] ${className}`}
       title={
         isLoading
           ? 'Menyimpan perubahan...'
@@ -149,8 +149,8 @@ export function InlineEditableText({
       onClick={editOnDoubleClick ? undefined : startEdit}
       onDoubleClick={editOnDoubleClick ? startEdit : undefined}
     >
-      {prefix && <span className="shrink-0">{prefix}</span>}
-      <span className="truncate">{pendingValue ?? value}</span>
+      {prefix && <span className="min-w-0 truncate">{prefix}</span>}
+      <span className="min-w-0 truncate">{pendingValue ?? value}</span>
       {isLoading && (
         <Loader2
           size={12}

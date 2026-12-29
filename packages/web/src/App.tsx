@@ -1079,7 +1079,7 @@ export function App() {
                                         />
                                       </div>
                                       <button
-                                        className="icon-btn"
+                                        className="icon-btn shrink-0"
                                         title="Hapus test case"
                                         onClick={(e) => {
                                           e.stopPropagation();
