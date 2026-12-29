@@ -27,6 +27,7 @@ import { SchedulesPanel } from './components/SchedulesPanel';
 import { LoginScreen, type CurrentUser } from './components/AuthGate';
 import { AppTour } from './components/AppTour';
 import { EnvAutocompleteInput } from './components/EnvAutocompleteInput';
+import { BatchRunPanel } from './components/BatchRunPanel';
 import { APP_LANGUAGES, FOLDER_ICONS, getUiStrings, isRtlLang, type AppLang } from './i18n';
 
 const STEP_TYPES: StepType[] = [
@@ -80,7 +81,7 @@ export function App() {
     applyLiveProgress
   } = useWorkspaceStore();
 
-  const [tab, setTab] = useState<'steps' | 'elements' | 'results' | 'schedules' | 'api' | 'settings' | 'tutorial'>('steps');
+  const [tab, setTab] = useState<'steps' | 'elements' | 'results' | 'batch' | 'schedules' | 'api' | 'settings' | 'tutorial'>('steps');
   const [authEnabled, setAuthEnabled] = useState(false);
   const [authToken, setAuthToken] = useState<string | null>(() => {
     try {
@@ -437,7 +438,11 @@ export function App() {
     );
   };
 
-  const displayedResults = lastSummary?.stepResults || liveResults;
+  const latestHistoryForActiveTc = activeTestCaseId
+    ? activeProject?.runHistory?.find((h) => h.testCaseId === activeTestCaseId) || null
+    : null;
+  const effectiveSummary = lastSummary || latestHistoryForActiveTc;
+  const displayedResults = running ? liveResults : (effectiveSummary?.stepResults || liveResults);
 
   const handleImportXlsx = async (file: File) => {
     if (!activeProject) return;
@@ -782,6 +787,9 @@ export function App() {
           <button className={tab === 'results' ? 'active' : ''} onClick={() => setTab('results')}>
             <History size={14} /> {t.results}
           </button>
+          <button className={tab === 'batch' ? 'active' : ''} onClick={() => setTab('batch')}>
+            <Play size={14} /> Batch Run
+          </button>
           <button className={tab === 'schedules' ? 'active' : ''} onClick={() => setTab('schedules')}>
             <Clock size={14} /> {t.schedules}
           </button>
@@ -1080,6 +1088,25 @@ ${activeTestCase.steps
             />
           )}
 
+          {tab === 'batch' && activeProject && (
+            <BatchRunPanel
+              projectId={activeProject.id}
+              testCases={activeProject.testCases || []}
+              runHistory={activeProject.runHistory || []}
+              authHeaders={authHeaders}
+              onBatchDone={() => void loadWorkspace()}
+              onJumpToStep={(tcId, stepId) => {
+                setActiveTestCase(tcId);
+                handleJumpToStep(stepId);
+              }}
+              onRunSingle={(tcId) => {
+                setActiveTestCase(tcId);
+                setTab('results');
+                setTimeout(() => void runActiveTestCase(browser), 50);
+              }}
+            />
+          )}
+
           {tab === 'schedules' && activeProject && (
             <SchedulesPanel
               projectId={activeProject.id}
@@ -1093,7 +1120,7 @@ ${activeTestCase.steps
             <div className="panel">
               <div className="panel-header">
                 <h3>
-                  Hasil Eksekusi {running ? '(Sedang berjalan...)' : lastSummary ? `(${lastSummary.status.toUpperCase()} · ${lastSummary.durationMs}ms)` : ''}
+                  Hasil Eksekusi {running ? '(Sedang berjalan...)' : effectiveSummary ? `(${effectiveSummary.status.toUpperCase()} · ${effectiveSummary.durationMs}ms)` : ''}
                 </h3>
               </div>
               {displayedResults.length === 0 ? (
