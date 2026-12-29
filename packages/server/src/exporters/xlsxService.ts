@@ -85,6 +85,7 @@ export async function exportProjectToXlsx(project: Project): Promise<Buffer> {
   };
   guideSheet.getRow(1).font = { bold: true, color: { argb: 'FFF1F5F9' } };
   const guideRows = [
+    ['0. WAJIB Ikuti Standar Dokumen', 'Wajib mengikuti runbooks/testing/20261229-standar-template-import-excel-aio-testing.md (repo development-docs) sebelum mengisi & mengimpor file .xlsx ini.'],
     ['1. Step Pertama Wajib navigate', 'Setiap test case UI wajib diawali StepOrder=1 Type=navigate (URL relatif seperti "/" atau "/login" otomatis digabung dengan BaseURL).'],
     ['2. Environment Variable ({{VAR}})', 'Gunakan kurung kurawal ganda, mis. {{PASSWORD_UJI_LOKAL}} atau {{BASE_URL}}. Jangan pakai <PLACEHOLDER> atau hardcode password asli.'],
     ['3. Kolom Geolocation (Test Cases)', 'allow = beri izin lokasi & koordinat default (-6.2088, 106.8456) | deny = tolak lokasi (untuk test bypass/negatif geo) | kosong = ikuti setting project.'],
@@ -93,7 +94,7 @@ export async function exportProjectToXlsx(project: Project): Promise<Buffer> {
     ['6. Cek Gaya CSS & Overflow', 'Gunakan Type=assert_css dengan Value="height=40px", "width=200px", "background-color=#1D7F56", atau "no_overflow" (cek horizontal overflow).'],
     ['7. Audit Aksesibilitas (WCAG)', 'Gunakan Type=assert_a11y (otomatis menjalankan axe-core pada Selector atau seluruh halaman jika Selector kosong).'],
     ['8. Nilai Input vs Hidden Input', 'assert_text otomatis memakai inputValue() untuk <input>/<textarea>/<select>. Hindari assert_visible/assert_text pada <input type="hidden">.'],
-    ['9. Status ExploratoryStatus', 'Gunakan passed / failed / blocked (alias PASS/FAIL otomatis dipetakan; PENDING menjadi kosong/null).']
+    ['9. Status ExploratoryStatus', 'Gunakan passed / failed / blocked / out_of_scope (alias PASS/FAIL/OOS otomatis dipetakan; PENDING menjadi kosong/null). Test case LastStatus=out_of_scope dilewati tanpa dijalankan dan tidak dihitung failed.']
   ];
   for (const [topic, rule] of guideRows) {
     guideSheet.addRow({ topic, rule });
@@ -184,6 +185,13 @@ export async function importTestCasesFromXlsx(
           ? 'deny'
           : undefined;
 
+    const lastStatusRaw = col('laststatus') ? cellText(row.getCell(col('laststatus')!).value).toLowerCase() : '';
+    const isOutOfScope =
+      lastStatusRaw === 'out_of_scope' ||
+      lastStatusRaw === 'out of scope' ||
+      lastStatusRaw === 'out-of-scope' ||
+      lastStatusRaw === 'oos';
+
     const tc: TestCase = {
       id: `tc_${crypto.randomUUID().slice(0, 8)}`,
       projectId,
@@ -199,8 +207,10 @@ export async function importTestCasesFromXlsx(
       baseUrl: cellText(row.getCell(col('baseurl') || 8).value) || defaultBaseUrl,
       preCondition: cellText(row.getCell(col('precondition') || 9).value) || undefined,
       expectedResult: cellText(row.getCell(col('expectedresult') || 10).value) || undefined,
-      lastRunStatus: 'untested',
-      ...(geoOverride ? { meta: { geolocation: geoOverride } } : {}),
+      lastRunStatus: isOutOfScope ? 'out_of_scope' : 'untested',
+      ...(geoOverride || isOutOfScope
+        ? { meta: { ...(geoOverride ? { geolocation: geoOverride } : {}), ...(isOutOfScope ? { outOfScope: true } : {}) } }
+        : {}),
       steps: [],
       elements: [],
       createdAt: now,
@@ -257,7 +267,9 @@ export async function importTestCasesFromXlsx(
             ? 'failed'
             : expRaw === 'blocked'
               ? 'blocked'
-              : null;
+              : expRaw === 'out_of_scope' || expRaw === 'out of scope' || expRaw === 'out-of-scope' || expRaw === 'oos'
+                ? 'out_of_scope'
+                : null;
 
       const step: TestStep = {
         id: `st_${crypto.randomUUID().slice(0, 8)}`,

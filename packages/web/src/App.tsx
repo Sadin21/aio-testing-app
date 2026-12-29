@@ -33,7 +33,8 @@ import {
   ChevronDown,
   Pencil,
   GripVertical,
-  Download
+  Download,
+  FileSpreadsheet
 } from 'lucide-react';
 import { useWorkspaceStore } from './store';
 import type { BrowserType, ExploratoryStatus, StepType, TestStep } from './types';
@@ -1006,6 +1007,14 @@ export function App() {
                                           }}
                                         />
                                         <span className={`dot ${tc.lastRunStatus}`} />
+                                        {tc.lastRunStatus === 'out_of_scope' && (
+                                          <span
+                                            className="shrink-0 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-700"
+                                            title="Di luar cakupan pengujian otomatis (tidak dijalankan & tidak dihitung failed)"
+                                          >
+                                            OOS
+                                          </span>
+                                        )}
                                         <InlineEditableText
                                           value={tc.name}
                                           prefix={
@@ -1160,6 +1169,19 @@ export function App() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            <a
+              href={`/api/templates/test-case.xlsx${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}
+              download="template-test-case.xlsx"
+              className="flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] no-underline transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+              title={
+                lang === 'id'
+                  ? 'Download template kosong Excel (template-test-case.xlsx) untuk Import Test Case'
+                  : 'Download empty Excel template (template-test-case.xlsx) for importing Test Cases'
+              }
+            >
+              <FileSpreadsheet size={13} className="shrink-0 text-[var(--success)]" />
+              <span className="hidden md:inline">Template .xlsx</span>
+            </a>
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
@@ -1623,6 +1645,7 @@ ${activeTestCase.steps
                           <option value="passed">passed</option>
                           <option value="failed">failed</option>
                           <option value="blocked">blocked</option>
+                          <option value="out_of_scope">out_of_scope</option>
                         </select>
                       </td>
                       <td className="actions-cell">

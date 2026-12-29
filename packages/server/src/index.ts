@@ -474,6 +474,29 @@ app.delete('/api/projects/:id/elements/:elId', requireRole('admin', 'qa'), (req,
 });
 
 // Binary .xlsx Export & Import (exceljs)
+app.get('/api/templates/test-case.xlsx', async (_req, res) => {
+  const emptyTemplateProject: Project = {
+    id: 'template',
+    name: 'Template Test Case',
+    version: '1.0.0',
+    baseUrl: 'https://example.com',
+    projectType: 'web',
+    environment: {},
+    settings: {},
+    suites: [],
+    testCases: [],
+    createdAt: Date.now(),
+    updatedAt: Date.now()
+  };
+  const buffer = await exportProjectToXlsx(emptyTemplateProject);
+  res.setHeader(
+    'Content-Type',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  );
+  res.setHeader('Content-Disposition', 'attachment; filename="template-test-case.xlsx"');
+  res.send(buffer);
+});
+
 app.get('/api/projects/:id/export-xlsx', async (req, res) => {
   const { projects } = getWorkspace();
   const project = projects.find((p) => p.id === req.params.id);
@@ -565,6 +588,40 @@ async function executeSuiteBatch(
       if (!tcId) break;
       const tc = project.testCases.find((t) => t.id === tcId);
       if (!tc) continue;
+      if (tc.lastRunStatus === 'out_of_scope' || tc.meta?.outOfScope === true) {
+        const nowTs = Date.now();
+        const oosSummary: RunSummary = {
+          runId: `run_${nowTs}_${crypto.randomBytes(2).toString('hex')}`,
+          projectId: project.id,
+          testCaseId: tc.id,
+          scenarioCode: tc.scenarioCode,
+          scenarioName: tc.name,
+          browserType: project.settings.browserType || settings.defaultBrowser || 'chromium',
+          status: 'out_of_scope',
+          startedAt: nowTs,
+          finishedAt: nowTs,
+          durationMs: 0,
+          passedCount: 0,
+          failedCount: 0,
+          skippedCount: tc.steps?.length || 0,
+          stepResults: []
+        };
+        tc.lastRunStatus = 'out_of_scope';
+        tc.updatedAt = nowTs;
+        project.runHistory = [oosSummary, ...(project.runHistory || [])].slice(0, 50);
+        summaries.push(oosSummary);
+        completedCount++;
+        broadcast('batch:progress', {
+          projectId,
+          completed: completedCount,
+          total: totalCount,
+          passed: passedCount,
+          failed: failedCount,
+          currentCode: tc.scenarioCode,
+          currentName: tc.name
+        });
+        continue;
+      }
       broadcast('batch:progress', {
         projectId,
         completed: completedCount,
@@ -602,7 +659,7 @@ async function executeSuiteBatch(
       summaries.push(summary);
       completedCount++;
       if (summary.status === 'passed') passedCount++;
-      else {
+      else if (summary.status !== 'out_of_scope') {
         failedCount++;
         overall = summary.status;
       }
@@ -933,6 +990,34 @@ app.post('/api/run', requireRole('admin', 'qa'), async (req, res) => {
   const tc: TestCase | undefined = project.testCases.find((t) => t.id === testCaseId);
   if (!tc) {
     res.status(404).json({ success: false, error: 'Test case not found' });
+    return;
+  }
+
+  if (tc.lastRunStatus === 'out_of_scope' || tc.meta?.outOfScope === true) {
+    const nowTs = Date.now();
+    const oosSummary: RunSummary = {
+      runId: `run_${nowTs}_${crypto.randomBytes(2).toString('hex')}`,
+      projectId: project.id,
+      testCaseId: tc.id,
+      scenarioCode: tc.scenarioCode,
+      scenarioName: tc.name,
+      browserType: browserType || project.settings.browserType || settings.defaultBrowser || 'chromium',
+      status: 'out_of_scope',
+      startedAt: nowTs,
+      finishedAt: nowTs,
+      durationMs: 0,
+      passedCount: 0,
+      failedCount: 0,
+      skippedCount: tc.steps?.length || 0,
+      stepResults: []
+    };
+    tc.lastRunStatus = 'out_of_scope';
+    tc.updatedAt = nowTs;
+    project.runHistory = [oosSummary, ...(project.runHistory || [])].slice(0, 50);
+    project.updatedAt = nowTs;
+    storage.saveWorkspace(projects, settings);
+    broadcast('runner:finished', oosSummary);
+    res.json({ success: true, summary: oosSummary });
     return;
   }
 
