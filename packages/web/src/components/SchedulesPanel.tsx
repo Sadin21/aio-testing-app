@@ -251,7 +251,7 @@ export function SchedulesPanel({ projectId, testCases, authHeaders, onRan }: Pro
             </div>
           )}
           {batchLog.length > 0 && (
-            <ul style={{ listStyle: 'none', padding: 0, margin: '8px 0 0', maxHeight: 150, overflowY: 'auto', fontSize: 11 }}>
+            <ul style={{ listStyle: 'none', padding: 0, margin: '8px 0 0', maxHeight: 420, overflowY: 'auto', fontSize: 12 }}>
               {batchLog.map((item, i) => (
                 <li key={`${item.code}-${i}`} style={{ padding: '2px 0', display: 'flex', gap: 8 }}>
                   <span style={{ color: item.status === 'passed' ? '#34d399' : '#f87171', fontWeight: 700, minWidth: 50 }}>

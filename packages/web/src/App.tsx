@@ -44,6 +44,8 @@ const STEP_TYPES: StepType[] = [
   'file_upload',
   'assert_visible',
   'assert_text',
+  'assert_css',
+  'assert_a11y',
   'assertion',
   'assert_url',
   'call_scenario'
@@ -374,6 +376,10 @@ export function App() {
         return `Pastikan ${st.selector || 'elemen'} terlihat di layar`;
       case 'assert_text':
         return `Pastikan teks "${st.value || ''}" muncul di ${st.selector || 'halaman'}`;
+      case 'assert_css':
+        return `Pastikan CSS ${st.value || ''} pada ${st.selector || 'halaman'}`;
+      case 'assert_a11y':
+        return `Audit aksesibilitas WCAG (axe-core) pada ${st.selector || 'seluruh halaman'}`;
       case 'assert_url':
         return `Pastikan URL mengandung "${st.value || st.url || ''}"`;
       case 'wait':

@@ -380,9 +380,78 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
               const found = await locateWithFallback(page, step, fallbackTimeoutMs);
               usedSelector = found.resolvedSelector;
               selectorType = found.selectorType;
-              const actual = (await found.locator.innerText({ timeout: timeoutMs })).trim();
+              const tag = await found.locator.evaluate((el) => el.tagName.toLowerCase());
+              const actual =
+                tag === 'input' || tag === 'textarea' || tag === 'select'
+                  ? (await found.locator.inputValue({ timeout: timeoutMs })).trim()
+                  : (await found.locator.innerText({ timeout: timeoutMs })).trim();
               if (rawVal && !actual.toLowerCase().includes(rawVal.toLowerCase())) {
                 throw new Error(`Expected text containing "${rawVal}", got "${actual.slice(0, 120)}"`);
+              }
+              break;
+            }
+            case 'assert_css': {
+              if (!step.selector || rawVal.toLowerCase() === 'no_overflow') {
+                const overflow = await page.evaluate(() => ({
+                  scrollWidth: document.documentElement.scrollWidth,
+                  clientWidth: document.documentElement.clientWidth
+                }));
+                usedSelector = 'document.documentElement';
+                if (overflow.scrollWidth > overflow.clientWidth + 1) {
+                  throw new Error(
+                    `Horizontal overflow detected: scrollWidth=${overflow.scrollWidth}px > clientWidth=${overflow.clientWidth}px`
+                  );
+                }
+                break;
+              }
+              const found = await locateWithFallback(page, step, fallbackTimeoutMs);
+              usedSelector = found.resolvedSelector;
+              selectorType = found.selectorType;
+              const eqIdx = rawVal.indexOf('=');
+              if (eqIdx === -1) {
+                throw new Error('assert_css expects value format "property=expected" (e.g. "height=40px", "background-color=#1D7F56") or "no_overflow"');
+              }
+              const prop = rawVal.slice(0, eqIdx).trim();
+              const expectedRaw = rawVal.slice(eqIdx + 1).trim();
+              const actualVal = await found.locator.evaluate(
+                (el, cssProp) => getComputedStyle(el).getPropertyValue(cssProp).trim(),
+                prop
+              );
+              const hexToRgb = (hex: string): string | null => {
+                const m = /^#([0-9a-f]{6})$/i.exec(hex);
+                if (!m) return null;
+                const n = parseInt(m[1], 16);
+                return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+              };
+              const expectedNorm = (hexToRgb(expectedRaw) || expectedRaw).toLowerCase();
+              if (actualVal.toLowerCase() !== expectedNorm) {
+                throw new Error(`CSS "${prop}" mismatch on ${found.resolvedSelector}: expected "${expectedNorm}", got "${actualVal}"`);
+              }
+              break;
+            }
+            case 'assert_a11y': {
+              // eslint-disable-next-line @typescript-eslint/no-require-imports
+              const axe = require('axe-core') as { source: string };
+              await page.addScriptTag({ content: axe.source });
+              const contextSelector = (step.selector || '').trim();
+              const violations = await page.evaluate(async (sel) => {
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                const axeWin = (window as any).axe;
+                const res = await axeWin.run(sel || document);
+                return (res.violations || []).map((v: { id: string; impact?: string; help: string; nodes: unknown[] }) => ({
+                  id: v.id,
+                  impact: v.impact || 'unknown',
+                  help: v.help,
+                  count: v.nodes?.length || 0
+                }));
+              }, contextSelector);
+              usedSelector = contextSelector || 'document (axe-core)';
+              if (violations.length > 0) {
+                const summary = violations
+                  .slice(0, 6)
+                  .map((v: { id: string; impact: string; help: string; count: number }) => `[${v.impact}] ${v.id} (${v.count}x): ${v.help}`)
+                  .join('\n');
+                throw new Error(`axe-core found ${violations.length} accessibility violation(s):\n${summary}`);
               }
               break;
             }

@@ -10,6 +10,8 @@ export type StepType =
   | 'keypress'
   | 'assert_visible'
   | 'assert_text'
+  | 'assert_css'
+  | 'assert_a11y'
   | 'assertion'
   | 'assert_url'
   | 'scroll'
