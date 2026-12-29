@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Play, Square, CheckCircle2, XCircle, Clock, ArrowRight } from 'lucide-react';
 import type { RunSummary, TestCase, TestSuite } from '../types';
 import { StepDetailCard } from './StepDetailCard';
+import { CustomSelect } from './CustomSelect';
 
 interface Props {
   projectId: string;
@@ -192,38 +193,39 @@ export function BatchRunPanel({
           {msg && <p className="mt-1 mb-0 text-[12px] text-[var(--text-muted)]">{msg}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            className="!h-8 !w-auto !max-w-[190px] !text-[12px]"
+          <CustomSelect
             value={suiteFilter}
             disabled={running}
-            onChange={(e) => {
-              const next = e.target.value;
+            onChange={(next) => {
               setSuiteFilter(next);
               onSuiteFilterChange?.(next);
             }}
             title="Filter & jalankan berdasarkan Test Suite"
-          >
-            <option value="all">Semua Suite ({testCases.length})</option>
-            {(suites || []).map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({testCases.filter((tc) => tc.suiteId === s.id).length})
-              </option>
-            ))}
-            <option value="ungrouped">
-              Ungrouped ({testCases.filter((tc) => !tc.suiteId).length})
-            </option>
-          </select>
-          <select
-            className="!h-8 !w-[112px] !text-[12px]"
-            value={concurrency}
+            className="max-w-[220px]"
+            options={[
+              { value: 'all', label: `Semua Suite (${testCases.length})` },
+              ...(suites || []).map((s) => ({
+                value: s.id,
+                label: `${s.name} (${testCases.filter((tc) => tc.suiteId === s.id).length})`
+              })),
+              {
+                value: 'ungrouped',
+                label: `Ungrouped (${testCases.filter((tc) => !tc.suiteId).length})`
+              }
+            ]}
+          />
+          <CustomSelect
+            value={String(concurrency)}
             disabled={running}
-            onChange={(e) => setConcurrency(Number(e.target.value))}
-          >
-            <option value={1}>1x worker</option>
-            <option value={2}>2x worker</option>
-            <option value={3}>3x worker</option>
-            <option value={4}>4x worker</option>
-          </select>
+            onChange={(val) => setConcurrency(Number(val))}
+            className="w-[122px]"
+            options={[
+              { value: '1', label: '1x worker' },
+              { value: '2', label: '2x worker' },
+              { value: '3', label: '3x worker' },
+              { value: '4', label: '4x worker' }
+            ]}
+          />
           <label className="checkbox-row m-0 whitespace-nowrap">
             <input
               type="checkbox"

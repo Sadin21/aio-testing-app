@@ -521,14 +521,18 @@ app.post('/api/projects/:id/import-xlsx', requireRole('admin', 'qa'), async (req
     res.status(404).json({ success: false, error: 'Project not found' });
     return;
   }
-  const { base64 } = req.body as { base64?: string };
+  const { base64, suiteId } = req.body as { base64?: string; suiteId?: string | null };
   if (!base64 || typeof base64 !== 'string') {
     res.status(400).json({ success: false, error: 'base64 Excel file payload is required' });
     return;
   }
   try {
     const buffer = Buffer.from(base64, 'base64');
-    const imported = await importTestCasesFromXlsx(buffer, project.id, project.baseUrl);
+    const validSuiteId =
+      suiteId && (project.suites || []).some((s) => s.id === suiteId) ? suiteId : null;
+    const imported = (await importTestCasesFromXlsx(buffer, project.id, project.baseUrl)).map(
+      (tc) => (validSuiteId ? { ...tc, suiteId: validSuiteId } : tc)
+    );
     project.testCases = [...(project.testCases || []), ...imported];
     project.updatedAt = Date.now();
     storage.saveWorkspace(projects, settings);

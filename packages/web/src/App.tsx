@@ -506,7 +506,7 @@ export function App() {
   const effectiveSummary = lastSummary || latestHistoryForActiveTc;
   const displayedResults = running ? liveResults : (effectiveSummary?.stepResults || liveResults);
 
-  const handleImportXlsx = async (file: File) => {
+  const handleImportXlsx = async (file: File, targetSuiteId?: string | null) => {
     if (!activeProject) return;
     const arrayBuffer = await file.arrayBuffer();
     const bytes = new Uint8Array(arrayBuffer);
@@ -518,11 +518,16 @@ export function App() {
     const res = await fetch(`/api/projects/${activeProject.id}/import-xlsx`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders },
-      body: JSON.stringify({ base64 })
+      body: JSON.stringify({
+        base64,
+        suiteId: targetSuiteId ?? null
+      })
     });
     const data = (await res.json()) as { success?: boolean; importedCount?: number; error?: string };
     if (data.success) {
-      setExportMsg(`Berhasil import ${data.importedCount || 0} test case dari ${file.name}`);
+      const msg = `Berhasil import ${data.importedCount || 0} test case dari ${file.name}`;
+      setExportMsg(msg);
+      showToast(msg);
       await loadWorkspace();
     } else {
       setExportMsg(`Gagal import .xlsx: ${data.error || 'Unknown error'}`);
@@ -927,8 +932,31 @@ export function App() {
                         {/* Inner Section: TEST CASES */}
                         {!isCollapsed && (
                           <div className="border-t border-[var(--border)] bg-[var(--bg-muted)] p-1.5">
-                            <div className="mb-1.5 px-1 text-[9.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                              Test Cases ({group.items.length})
+                            <div className="mb-1.5 flex items-center justify-between px-1">
+                              <span className="text-[9.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                                Test Cases ({group.items.length})
+                              </span>
+                              <label
+                                className="inline-flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-[10px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                                title={`Import .xlsx langsung ke ${group.name}`}
+                              >
+                                <Upload size={10} /> Import
+                                <input
+                                  type="file"
+                                  accept=".xlsx"
+                                  style={{ display: 'none' }}
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    if (f) {
+                                      void handleImportXlsx(
+                                        f,
+                                        group.isUngrouped ? null : group.id
+                                      );
+                                    }
+                                    e.currentTarget.value = '';
+                                  }}
+                                />
+                              </label>
                             </div>
 
                             {/* Combined Search / Create Test Case Input inside this Suite */}
@@ -974,10 +1002,32 @@ export function App() {
 
                             <ul className="list">
                               {visibleItems.length === 0 ? (
-                                <li className="cursor-default px-2 py-2 text-[11px] font-normal text-[var(--text-muted)] hover:bg-transparent">
-                                  {qTc
-                                    ? `Tidak ada TC cocok. Klik + untuk buat.`
-                                    : 'Belum ada TC di suite ini.'}
+                                <li className="!block cursor-default px-2 py-3 text-center text-[11px] font-normal text-[var(--text-muted)] hover:bg-transparent">
+                                  <div className="mb-2">
+                                    {qTc
+                                      ? `Tidak ada TC cocok. Klik + untuk buat.`
+                                      : 'Belum ada TC di suite ini.'}
+                                  </div>
+                                  {!qTc && (
+                                    <label className="btn !h-7 !cursor-pointer !px-2.5 !text-[11px]">
+                                      <Upload size={11} /> Import .xlsx
+                                      <input
+                                        type="file"
+                                        accept=".xlsx"
+                                        style={{ display: 'none' }}
+                                        onChange={(e) => {
+                                          const f = e.target.files?.[0];
+                                          if (f) {
+                                            void handleImportXlsx(
+                                              f,
+                                              group.isUngrouped ? null : group.id
+                                            );
+                                          }
+                                          e.currentTarget.value = '';
+                                        }}
+                                      />
+                                    </label>
+                                  )}
                                 </li>
                               ) : (
                                 visibleItems.map((tc) => {
