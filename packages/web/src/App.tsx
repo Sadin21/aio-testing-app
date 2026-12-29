@@ -2012,114 +2012,292 @@ tc.test('Status 200', () => expect(res.status).toBe(200));`}</pre>
             </div>
           )}
 
-          {tab === 'export' && activeProject && (
-            <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-4">
-              <div className="card !p-5">
-                <div className="mb-3">
-                  <h3 className="!m-0">Export &amp; Bundle</h3>
-                  <p className="mt-0.5 mb-0 text-[12px] text-[var(--text-muted)]">
-                    Unduh atau impor daftar Test Case serta buka laporan hasil pengujian dalam berbagai format.
-                  </p>
-                </div>
-                <div className="form-row flex-wrap !mb-0">
-                  {activeTestCase && (
-                    <a
-                      className="btn"
-                      href={`/api/projects/${activeProject.id}/export-bdd/${activeTestCase.id}`}
-                    >
-                      Download .feature (BDD)
-                    </a>
+          {tab === 'export' && activeProject && (() => {
+            const isId = lang === 'id';
+            const tip = (textId: string, textEn: string) => ({
+              text: isId ? textId : textEn
+            });
+            const ExportTip = ({
+              text,
+              scope,
+              children
+            }: {
+              text: string;
+              scope?: string;
+              children: React.ReactNode;
+            }) => (
+              <span className="group/tip relative inline-flex">
+                {children}
+                <span
+                  className="pointer-events-none invisible absolute top-[calc(100%+8px)] left-1/2 z-40 w-[230px] -translate-x-1/2 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-2.5 text-left text-[11.5px] leading-relaxed font-normal text-[var(--text-secondary)] opacity-0 transition-opacity duration-150 group-hover/tip:visible group-hover/tip:opacity-100"
+                  style={{ boxShadow: 'var(--shadow-popover)' }}
+                >
+                  {scope && (
+                    <span className="mb-1 inline-block rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                      {scope}
+                    </span>
                   )}
-                  <a className="btn" href={`/api/projects/${activeProject.id}/export-csv${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
-                    Download Excel CSV
-                  </a>
-                  <a className="btn primary" href={`/api/projects/${activeProject.id}/export-xlsx${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
-                    Download .xlsx (Binary)
-                  </a>
-                  <label className="btn cursor-pointer">
-                    <Upload size={13} /> Import .xlsx
-                    <input
-                      type="file"
-                      accept=".xlsx"
-                      style={{ display: 'none' }}
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) void handleImportXlsx(f);
-                        e.currentTarget.value = '';
-                      }}
-                    />
-                  </label>
-                  <a className="btn" href={`/api/projects/${activeProject.id}/export-format/testrail-csv${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
-                    TestRail CSV
-                  </a>
-                  <a className="btn" href={`/api/projects/${activeProject.id}/export-format/testrail-xml${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
-                    TestRail XML
-                  </a>
-                  <a className="btn" href={`/api/projects/${activeProject.id}/export-format/tsv${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
-                    TSV
-                  </a>
-                  <a className="btn" href={`/api/projects/${activeProject.id}/export-format/markdown${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
-                    Markdown QA Matrix
-                  </a>
-                  <a
-                    className="btn"
-                    href={`/api/projects/${activeProject.id}/export-report-html${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Open HTML / PDF Report
-                  </a>
-                  <button
-                    className="btn"
-                    onClick={() => {
-                      void fetch(`/api/projects/${activeProject.id}/export-playwright`, {
-                        method: 'POST',
-                        headers: authHeaders
-                      })
-                        .then((r) => r.json())
-                        .then((d: { success?: boolean; targetDir?: string; files?: unknown[] }) => {
-                          setExportMsg(
-                            d.success
-                              ? `Playwright project diekspor (${d.files?.length || 0} file) ke: ${d.targetDir}`
-                              : 'Gagal export Playwright project'
-                          );
-                        });
-                    }}
-                  >
-                    Export Playwright Project
-                  </button>
-                </div>
-                {exportMsg && (
-                  <div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] px-3 py-2 text-[12px] text-[var(--text-secondary)]">
-                    {exportMsg}
-                  </div>
-                )}
-              </div>
+                  <span className="block">{text}</span>
+                </span>
+              </span>
+            );
 
-              <div className="card !p-5">
-                <div className="mb-3">
-                  <h3 className="!m-0">Export CI/CD YAML</h3>
-                  <p className="mt-0.5 mb-0 text-[12px] text-[var(--text-muted)]">
-                    Template konfigurasi pipeline siap pakai untuk menjalankan test otomatis di server CI/CD.
-                  </p>
+            return (
+              <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-4">
+                <div className="card !p-5">
+                  <div className="mb-3">
+                    <h3 className="!m-0">Export &amp; Bundle</h3>
+                    <p className="mt-0.5 mb-0 text-[12px] text-[var(--text-muted)]">
+                      {isId
+                        ? 'Arahkan kursor ke tiap tombol untuk melihat penjelasan format dan cakupannya.'
+                        : 'Hover over any button to see format details and export scope.'}
+                    </p>
+                  </div>
+                  <div className="form-row flex-wrap !mb-0">
+                    {activeTestCase && (
+                      <ExportTip
+                        scope={isId ? '1 Test Case Aktif' : 'Active Test Case'}
+                        text={
+                          tip(
+                            'Ekspor skenario bahasa manusia (Given/When/Then) format Gherkin untuk Cucumber atau Playwright-BDD.',
+                            'Exports human-readable Gherkin steps (Given/When/Then) for Cucumber or Playwright-BDD.'
+                          ).text
+                        }
+                      >
+                        <a
+                          className="btn"
+                          href={`/api/projects/${activeProject.id}/export-bdd/${activeTestCase.id}`}
+                        >
+                          Download .feature (BDD)
+                        </a>
+                      </ExportTip>
+                    )}
+                    <ExportTip
+                      scope={isId ? '1 Project Aktif' : 'Active Project'}
+                      text={
+                        tip(
+                          'Unduh seluruh Test Case project ini sebagai file CSV standar (bisa dibuka di Excel / Sheets).',
+                          'Downloads all test cases in this project as a standard CSV file.'
+                        ).text
+                      }
+                    >
+                      <a className="btn" href={`/api/projects/${activeProject.id}/export-csv${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                        Download Excel CSV
+                      </a>
+                    </ExportTip>
+                    <ExportTip
+                      scope={isId ? '1 Project Aktif' : 'Active Project'}
+                      text={
+                        tip(
+                          'Unduh file Excel asli (.xlsx) berisi seluruh Test Case project ini lengkap dengan sheet panduan. Bisa juga jadi acuan format untuk Import .xlsx.',
+                          'Downloads a native Excel (.xlsx) workbook with all project test cases plus a Guide sheet. Also works as a reference for Import .xlsx.'
+                        ).text
+                      }
+                    >
+                      <a className="btn primary" href={`/api/projects/${activeProject.id}/export-xlsx${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                        Download .xlsx (Binary)
+                      </a>
+                    </ExportTip>
+                    <ExportTip
+                      scope={isId ? '1 Project Aktif' : 'Active Project'}
+                      text={
+                        tip(
+                          'Impor daftar Test Case baru dari file Excel (.xlsx) langsung ke project ini.',
+                          'Imports test cases from an Excel (.xlsx) file directly into this project.'
+                        ).text
+                      }
+                    >
+                      <label className="btn cursor-pointer">
+                        <Upload size={13} /> Import .xlsx
+                        <input
+                          type="file"
+                          accept=".xlsx"
+                          style={{ display: 'none' }}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void handleImportXlsx(f);
+                            e.currentTarget.value = '';
+                          }}
+                        />
+                      </label>
+                    </ExportTip>
+                    <ExportTip
+                      scope={isId ? '1 Project Aktif' : 'Active Project'}
+                      text={
+                        tip(
+                          'Ekspor format CSV khusus kolom aplikasi TestRail untuk impor lewat menu CSV Import.',
+                          'Exports CSV formatted for TestRail CSV Import.'
+                        ).text
+                      }
+                    >
+                      <a className="btn" href={`/api/projects/${activeProject.id}/export-format/testrail-csv${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                        TestRail CSV
+                      </a>
+                    </ExportTip>
+                    <ExportTip
+                      scope={isId ? '1 Project Aktif' : 'Active Project'}
+                      text={
+                        tip(
+                          'Ekspor format XML khusus TestRail dengan struktur section & step lebih lengkap.',
+                          'Exports XML formatted for TestRail with richer section and step structure.'
+                        ).text
+                      }
+                    >
+                      <a className="btn" href={`/api/projects/${activeProject.id}/export-format/testrail-xml${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                        TestRail XML
+                      </a>
+                    </ExportTip>
+                    <ExportTip
+                      scope={isId ? '1 Project Aktif' : 'Active Project'}
+                      text={
+                        tip(
+                          'Tab-Separated Values — aman untuk copy-paste cepat ke Google Sheets/Notion tanpa terpecah koma.',
+                          'Tab-Separated Values — ideal for quick copy-paste into Sheets or Notion without comma conflicts.'
+                        ).text
+                      }
+                    >
+                      <a className="btn" href={`/api/projects/${activeProject.id}/export-format/tsv${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                        TSV
+                      </a>
+                    </ExportTip>
+                    <ExportTip
+                      scope={isId ? '1 Project Aktif' : 'Active Project'}
+                      text={
+                        tip(
+                          'Tabel matriks Test Case format Markdown (.md) — cocok ditempel ke README GitHub, PR, Wiki, atau Notion.',
+                          'Test case matrix in Markdown (.md) — ready to paste into GitHub README, PRs, wikis, or Notion.'
+                        ).text
+                      }
+                    >
+                      <a className="btn" href={`/api/projects/${activeProject.id}/export-format/markdown${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                        Markdown QA Matrix
+                      </a>
+                    </ExportTip>
+                    <ExportTip
+                      scope={isId ? '1 Project Aktif' : 'Active Project'}
+                      text={
+                        tip(
+                          'Membuka laporan hasil eksekusi test interaktif di tab baru (bisa langsung di-print/save sebagai PDF).',
+                          'Opens an interactive execution report in a new tab (printable as PDF).'
+                        ).text
+                      }
+                    >
+                      <a
+                        className="btn"
+                        href={`/api/projects/${activeProject.id}/export-report-html${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Open HTML / PDF Report
+                      </a>
+                    </ExportTip>
+                    <ExportTip
+                      scope={isId ? '1 Project Aktif' : 'Active Project'}
+                      text={
+                        tip(
+                          'Men-generate file kode Playwright (*.spec.ts) ke folder lokal agar bisa dijalankan lewat terminal/CI.',
+                          'Generates runnable Playwright (*.spec.ts) project files locally for CLI or CI execution.'
+                        ).text
+                      }
+                    >
+                      <button
+                        className="btn"
+                        onClick={() => {
+                          void fetch(`/api/projects/${activeProject.id}/export-playwright`, {
+                            method: 'POST',
+                            headers: authHeaders
+                          })
+                            .then((r) => r.json())
+                            .then((d: { success?: boolean; targetDir?: string; files?: unknown[] }) => {
+                              setExportMsg(
+                                d.success
+                                  ? `Playwright project diekspor (${d.files?.length || 0} file) ke: ${d.targetDir}`
+                                  : 'Gagal export Playwright project'
+                              );
+                            });
+                        }}
+                      >
+                        Export Playwright Project
+                      </button>
+                    </ExportTip>
+                  </div>
+                  {exportMsg && (
+                    <div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] px-3 py-2 text-[12px] text-[var(--text-secondary)]">
+                      {exportMsg}
+                    </div>
+                  )}
                 </div>
-                <div className="form-row flex-wrap !mb-0">
-                  <a className="btn" href={`/api/projects/${activeProject.id}/export-ci/github${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
-                    GitHub Actions
-                  </a>
-                  <a className="btn" href={`/api/projects/${activeProject.id}/export-ci/gitlab${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
-                    GitLab CI
-                  </a>
-                  <a className="btn" href={`/api/projects/${activeProject.id}/export-ci/jenkins${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
-                    Jenkinsfile
-                  </a>
-                  <a className="btn" href={`/api/projects/${activeProject.id}/export-ci/bitbucket${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
-                    Bitbucket Pipelines
-                  </a>
+
+                <div className="card !p-5">
+                  <div className="mb-3">
+                    <div className="flex items-center gap-2">
+                      <h3 className="!m-0">Export CI/CD YAML</h3>
+                      <span className="pill-warn !py-0.5 !text-[10.5px]">Next MVP</span>
+                    </div>
+                    <p className="mt-0.5 mb-0 text-[12px] text-[var(--text-muted)]">
+                      {isId
+                        ? 'Template konfigurasi pipeline siap pakai untuk menjalankan test otomatis di server CI/CD.'
+                        : 'Ready-to-use CI/CD pipeline templates to run tests automatically.'}
+                    </p>
+                  </div>
+                  <div className="form-row flex-wrap !mb-0">
+                    <ExportTip
+                      scope={isId ? '1 Project Aktif' : 'Active Project'}
+                      text={
+                        tip(
+                          'Unduh template workflow YAML untuk menjalankan test otomatis di GitHub Actions.',
+                          'Downloads a GitHub Actions workflow YAML template.'
+                        ).text
+                      }
+                    >
+                      <a className="btn" href={`/api/projects/${activeProject.id}/export-ci/github${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                        GitHub Actions
+                      </a>
+                    </ExportTip>
+                    <ExportTip
+                      scope={isId ? '1 Project Aktif' : 'Active Project'}
+                      text={
+                        tip(
+                          'Unduh template .gitlab-ci.yml untuk pipeline GitLab CI.',
+                          'Downloads a .gitlab-ci.yml pipeline template.'
+                        ).text
+                      }
+                    >
+                      <a className="btn" href={`/api/projects/${activeProject.id}/export-ci/gitlab${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                        GitLab CI
+                      </a>
+                    </ExportTip>
+                    <ExportTip
+                      scope={isId ? '1 Project Aktif' : 'Active Project'}
+                      text={
+                        tip(
+                          'Unduh template Jenkinsfile untuk dijalankan di server Jenkins.',
+                          'Downloads a Jenkinsfile pipeline template.'
+                        ).text
+                      }
+                    >
+                      <a className="btn" href={`/api/projects/${activeProject.id}/export-ci/jenkins${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                        Jenkinsfile
+                      </a>
+                    </ExportTip>
+                    <ExportTip
+                      scope={isId ? '1 Project Aktif' : 'Active Project'}
+                      text={
+                        tip(
+                          'Unduh template bitbucket-pipelines.yml untuk Bitbucket Pipelines.',
+                          'Downloads a bitbucket-pipelines.yml template.'
+                        ).text
+                      }
+                    >
+                      <a className="btn" href={`/api/projects/${activeProject.id}/export-ci/bitbucket${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`}>
+                        Bitbucket Pipelines
+                      </a>
+                    </ExportTip>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {tab === 'tutorial' && (
             <div className="panel">
