@@ -411,16 +411,69 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
             }
             case 'assert_text':
             case 'assertion': {
-              const found = await locateWithFallback(page, step, fallbackTimeoutMs);
-              usedSelector = found.resolvedSelector;
-              selectorType = found.selectorType;
-              const tag = await found.locator.evaluate((el) => el.tagName.toLowerCase());
+              const primarySel = (step.target?.selectors?.primary || step.selector || '').trim();
+              let loc: Locator;
+              let resolvedSel = primarySel;
+              let selType = 'primary';
+              try {
+                const found = await locateWithFallback(page, step, fallbackTimeoutMs);
+                loc = found.locator;
+                resolvedSel = found.resolvedSelector;
+                selType = found.selectorType;
+              } catch (visErr) {
+                // Fallback for <input type="hidden"> or attached-only elements
+                if (!primarySel) throw visErr;
+                const attached = page.locator(primarySel).first();
+                await attached.waitFor({ state: 'attached', timeout: 2500 });
+                loc = attached;
+                selType = 'attached';
+              }
+              usedSelector = resolvedSel;
+              selectorType = selType;
+              const tag = await loc.evaluate((el) => el.tagName.toLowerCase());
               const actual =
                 tag === 'input' || tag === 'textarea' || tag === 'select'
-                  ? (await found.locator.inputValue({ timeout: timeoutMs })).trim()
-                  : (await found.locator.innerText({ timeout: timeoutMs })).trim();
-              if (rawVal && !actual.toLowerCase().includes(rawVal.toLowerCase())) {
+                  ? (await loc.inputValue({ timeout: timeoutMs })).trim()
+                  : (await loc.innerText({ timeout: timeoutMs })).trim();
+              if (rawVal === 'non-empty') {
+                if (!actual) throw new Error(`Expected non-empty value on ${resolvedSel}`);
+              } else if (rawVal === 'coords') {
+                // Just verify hidden latitude/longitude input exists in DOM
+              } else if (rawVal && !actual.toLowerCase().includes(rawVal.toLowerCase())) {
                 throw new Error(`Expected text containing "${rawVal}", got "${actual.slice(0, 120)}"`);
+              }
+              break;
+            }
+            case 'api_request': {
+              const method = String(step.selector || 'GET').trim().toUpperCase();
+              let targetUrl = rawUrl;
+              if (targetUrl && !/^https?:\/\//i.test(targetUrl) && options.baseUrl) {
+                const base = options.baseUrl.replace(/\/+$/, '');
+                targetUrl = `${base}${targetUrl.startsWith('/') ? '' : '/'}${targetUrl}`;
+              }
+              if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+                throw new Error(`Invalid api_request URL: "${targetUrl}"`);
+              }
+              const headers: Record<string, string> = {};
+              let data: string | undefined;
+              if (rawVal && method !== 'GET' && method !== 'HEAD') {
+                data = rawVal;
+                headers['Content-Type'] = rawVal.trim().startsWith('{')
+                  ? 'application/json'
+                  : 'application/x-www-form-urlencoded';
+              }
+              const response = await context.request.fetch(targetUrl, {
+                method,
+                headers,
+                data,
+                timeout: timeoutMs,
+                failOnStatusCode: false
+              });
+              const status = response.status();
+              usedSelector = `${method} ${targetUrl} -> HTTP ${status}`;
+              selectorType = 'api';
+              if (status >= 500) {
+                throw new Error(`Server error on ${method} ${targetUrl}: HTTP ${status}`);
               }
               break;
             }

@@ -18,6 +18,7 @@ export type StepType =
   | 'screenshot'
   | 'maximize_window'
   | 'file_upload'
+  | 'api_request'
   | 'call_scenario';
 
 export type ExploratoryStatus = 'passed' | 'failed' | 'blocked';

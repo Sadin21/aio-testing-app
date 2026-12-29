@@ -16,6 +16,7 @@ const VALID_STEP_TYPES = new Set<string>([
   'assert_text',
   'assert_css',
   'assert_a11y',
+  'api_request',
   'assertion',
   'assert_url',
   'scroll',
