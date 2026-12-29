@@ -57,7 +57,8 @@ export async function exportProjectToXlsx(project: Project): Promise<Buffer> {
     { header: 'ExpectedResult', key: 'expectedResult', width: 28 },
     { header: 'StepsCount', key: 'stepsCount', width: 12 },
     { header: 'Geolocation', key: 'geolocation', width: 14 },
-    { header: 'Category', key: 'category', width: 18 }
+    { header: 'Category', key: 'category', width: 18 },
+    { header: 'AuthRole', key: 'authRole', width: 16 }
   ];
   tcSheet.getRow(1).font = { bold: true };
   tcSheet.getRow(1).fill = {
@@ -109,7 +110,9 @@ export async function exportProjectToXlsx(project: Project): Promise<Buffer> {
     ['7. Audit Aksesibilitas (WCAG)', 'Gunakan Type=assert_a11y (otomatis menjalankan axe-core pada Selector atau seluruh halaman jika Selector kosong).'],
     ['8. Nilai Input vs Hidden Input', 'assert_text otomatis memakai inputValue() untuk <input>/<textarea>/<select>. Hindari assert_visible/assert_text pada <input type="hidden">.'],
     ['9. Status ExploratoryStatus', 'Gunakan passed / failed / blocked / out_of_scope (alias PASS/FAIL/OOS otomatis dipetakan; PENDING menjadi kosong/null). Test case LastStatus=out_of_scope dilewati tanpa dijalankan dan tidak dihitung failed.'],
-    ['10. Kolom Category (Auto-Scope)', 'In-scope MVP 1: business_flow, ui_design, ux_interaction, defect_reporting, security_basic. Auto out_of_scope: db_seed, rate_limit, multi_viewport, concurrency, security_deep, manual_visual.']
+    ['10. Kolom Category (Auto-Scope)', 'In-scope MVP 1: business_flow, ui_design, ux_interaction, defect_reporting, security_basic. Auto out_of_scope: db_seed, rate_limit, multi_viewport, concurrency, security_deep, manual_visual.'],
+    ['11. Kolom AuthRole (Multi-Role / BAC)', 'Isi nama role (mis. admin, user_a, user_b) untuk memakai file sesi terpisah (auth_sessions/<role>.json) saat uji Broken Access Control antar role. Isi "none" / "guest" untuk paksa tanpa sesi login.'],
+    ['12. Uji Sesi Setelah Logout', 'Contoh alur step: (1) navigate /login -> (2) input email & password -> (3) click submit -> (4) click logout -> (5) navigate /dashboard -> (6) assert_url /login (pastikan sesi benar-benar berakhir).']
   ];
   for (const [topic, rule] of guideRows) {
     guideSheet.addRow({ topic, rule });
@@ -132,7 +135,8 @@ export async function exportProjectToXlsx(project: Project): Promise<Buffer> {
         tc.meta?.geolocation === 'allow' || tc.meta?.geolocation === 'deny'
           ? String(tc.meta.geolocation)
           : '',
-      category: typeof tc.meta?.category === 'string' ? tc.meta.category : ''
+      category: typeof tc.meta?.category === 'string' ? tc.meta.category : '',
+      authRole: typeof tc.meta?.authRole === 'string' ? tc.meta.authRole : ''
     });
 
     for (const st of tc.steps || []) {
@@ -228,10 +232,14 @@ export async function importTestCasesFromXlsx(
       lastStatusRaw === 'out-of-scope' ||
       lastStatusRaw === 'oos';
 
+    const authRoleCol = col('authrole') || col('role');
+    const authRoleRaw = authRoleCol ? cellText(row.getCell(authRoleCol).value).trim().toLowerCase() : '';
+
     const meta: Record<string, unknown> = {};
     if (geoOverride) meta.geolocation = geoOverride;
     if (categoryRaw) meta.category = categoryRaw;
     if (isOutOfScope) meta.outOfScope = true;
+    if (authRoleRaw) meta.authRole = authRoleRaw;
 
     const tc: TestCase = {
       id: `tc_${crypto.randomUUID().slice(0, 8)}`,

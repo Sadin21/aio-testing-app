@@ -87,9 +87,50 @@ const extWsServer = new ExtensionWSServer(extWsPort, {
   }
 });
 
-function getAuthSessionPath(project: Project): string {
+function normalizeAuthRole(raw?: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+function getAuthSessionsDir(project: Project): string {
   const dirs = storage.getProjectFolder(project.name, project.id);
-  return path.join(dirs.projectDir, 'auth_session.json');
+  return path.join(dirs.projectDir, 'auth_sessions');
+}
+
+function getAuthSessionPath(project: Project, role?: string): string {
+  const dirs = storage.getProjectFolder(project.name, project.id);
+  const safeRole = normalizeAuthRole(role);
+  if (!safeRole || safeRole === 'default') {
+    return path.join(dirs.projectDir, 'auth_session.json');
+  }
+  return path.join(getAuthSessionsDir(project), `${safeRole}.json`);
+}
+
+function resolveRunAuth(project: Project, tc: TestCase, baseSettings: Project['settings']) {
+  const rawRole = normalizeAuthRole(tc.meta?.authRole);
+  if (rawRole === 'none' || rawRole === 'guest' || rawRole === 'anonymous') {
+    return {
+      authSessionPath: undefined,
+      settings: { ...baseSettings, useAuthSession: false, saveAuthSession: false }
+    };
+  }
+  const authSessionPath = getAuthSessionPath(project, rawRole || undefined);
+  const saveRoleSession = tc.meta?.saveAuthSession === true;
+  if (rawRole) {
+    return {
+      authSessionPath,
+      settings: {
+        ...baseSettings,
+        useAuthSession: fs.existsSync(authSessionPath) ? true : baseSettings.useAuthSession,
+        saveAuthSession: saveRoleSession ? true : baseSettings.saveAuthSession
+      }
+    };
+  }
+  return { authSessionPath, settings: baseSettings };
 }
 
 const app = express();
@@ -721,6 +762,7 @@ async function executeSuiteBatch(
       });
       const expandedSteps = expandScenarioSteps(tc.steps || [], project.testCases, tc.id, 8);
       const runId = `run_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`;
+      const authCfg = resolveRunAuth(project, tc, { ...project.settings, headless: effectiveHeadless });
       const summary = await runPlaybackWithViewports(expandedSteps, tc, {
         runId,
         projectId: project.id,
@@ -729,12 +771,12 @@ async function executeSuiteBatch(
         scenarioName: tc.name,
         baseUrl: tc.baseUrl || project.baseUrl,
         browserType: project.settings.browserType || settings.defaultBrowser || 'chromium',
-        settings: { ...project.settings, headless: effectiveHeadless },
+        settings: authCfg.settings,
         env: project.environment,
         screenshotsDir: dirs.screenshotsDir,
         videosDir: dirs.videosDir,
         uploadsDir,
-        authSessionPath: getAuthSessionPath(project),
+        authSessionPath: authCfg.authSessionPath,
         geoOverride:
           tc.meta?.geolocation === 'allow' || tc.meta?.geolocation === 'deny'
             ? tc.meta.geolocation
@@ -797,6 +839,7 @@ app.post('/api/run-dataset', requireRole('admin', 'qa'), async (req, res) => {
   for (let i = 0; i < dataset.length; i++) {
     const mergedEnv = { ...(project.environment || {}), ...(dataset[i] || {}) };
     const runId = `run_${Date.now()}_d${i + 1}`;
+    const authCfg = resolveRunAuth(project, tc, { ...project.settings, headless: true });
     const summary = await runPlayback(expandedSteps, {
       runId,
       projectId: project.id,
@@ -805,12 +848,12 @@ app.post('/api/run-dataset', requireRole('admin', 'qa'), async (req, res) => {
       scenarioName: tc.name,
       baseUrl: tc.baseUrl || project.baseUrl,
       browserType: project.settings.browserType || settings.defaultBrowser || 'chromium',
-      settings: { ...project.settings, headless: true },
+      settings: authCfg.settings,
       env: mergedEnv,
       screenshotsDir: dirs.screenshotsDir,
       videosDir: dirs.videosDir,
       uploadsDir,
-      authSessionPath: getAuthSessionPath(project),
+      authSessionPath: authCfg.authSessionPath,
       geoOverride:
         tc.meta?.geolocation === 'allow' || tc.meta?.geolocation === 'deny'
           ? tc.meta.geolocation
@@ -1116,6 +1159,7 @@ app.post('/api/run', requireRole('admin', 'qa'), async (req, res) => {
   const runId = `run_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`;
 
   broadcast('runner:started', { runId, projectId: project.id, testCaseId: tc.id });
+  const authCfg = resolveRunAuth(project, tc, project.settings);
   const summary: RunSummary = await runPlaybackWithViewports(expandedSteps, tc, {
     runId,
     projectId: project.id,
@@ -1124,12 +1168,12 @@ app.post('/api/run', requireRole('admin', 'qa'), async (req, res) => {
     scenarioName: tc.name,
     baseUrl: tc.baseUrl || project.baseUrl,
     browserType: browserType || project.settings.browserType || settings.defaultBrowser || 'chromium',
-    settings: project.settings,
+    settings: authCfg.settings,
     env: project.environment,
     screenshotsDir: dirs.screenshotsDir,
     videosDir: dirs.videosDir,
     uploadsDir,
-    authSessionPath: getAuthSessionPath(project),
+    authSessionPath: authCfg.authSessionPath,
     geoOverride:
       tc.meta?.geolocation === 'allow' || tc.meta?.geolocation === 'deny'
         ? tc.meta.geolocation
@@ -1251,7 +1295,45 @@ app.post('/api/recorder/screenshot', async (_req, res) => {
   res.status(shot.success ? 200 : 400).json(shot);
 });
 
-// Auth Session (storageState) endpoints (F-14)
+// Auth Session (storageState) endpoints (F-14, supports multi-role via ?role=)
+app.get('/api/auth/:projectId/roles', (req, res) => {
+  const { projects } = getWorkspace();
+  const project = projects.find((p) => p.id === req.params.projectId);
+  if (!project) {
+    res.status(404).json({ success: false, error: 'Project not found' });
+    return;
+  }
+  const readSummary = (role: string, sessionPath: string) => {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(sessionPath, 'utf-8')) as {
+        cookies?: unknown[];
+        origins?: unknown[];
+      };
+      return {
+        role,
+        cookieCount: Array.isArray(parsed.cookies) ? parsed.cookies.length : 0,
+        originCount: Array.isArray(parsed.origins) ? parsed.origins.length : 0
+      };
+    } catch {
+      return { role, cookieCount: 0, originCount: 0 };
+    }
+  };
+  const roles: Array<{ role: string; cookieCount: number; originCount: number }> = [];
+  const defaultPath = getAuthSessionPath(project);
+  if (fs.existsSync(defaultPath)) {
+    roles.push(readSummary('default', defaultPath));
+  }
+  const rolesDir = getAuthSessionsDir(project);
+  if (fs.existsSync(rolesDir)) {
+    for (const file of fs.readdirSync(rolesDir)) {
+      if (!file.endsWith('.json')) continue;
+      const roleName = file.slice(0, -5);
+      roles.push(readSummary(roleName, path.join(rolesDir, file)));
+    }
+  }
+  res.json({ success: true, roles });
+});
+
 app.get('/api/auth/:projectId/info', (req, res) => {
   const { projects } = getWorkspace();
   const project = projects.find((p) => p.id === req.params.projectId);
@@ -1259,9 +1341,10 @@ app.get('/api/auth/:projectId/info', (req, res) => {
     res.status(404).json({ success: false, error: 'Project not found' });
     return;
   }
-  const sessionPath = getAuthSessionPath(project);
+  const role = typeof req.query.role === 'string' ? req.query.role : undefined;
+  const sessionPath = getAuthSessionPath(project, role);
   if (!fs.existsSync(sessionPath)) {
-    res.json({ success: true, exists: false, cookieCount: 0, originCount: 0 });
+    res.json({ success: true, role: normalizeAuthRole(role) || 'default', exists: false, cookieCount: 0, originCount: 0 });
     return;
   }
   try {
@@ -1271,12 +1354,13 @@ app.get('/api/auth/:projectId/info', (req, res) => {
     };
     res.json({
       success: true,
+      role: normalizeAuthRole(role) || 'default',
       exists: true,
       cookieCount: Array.isArray(parsed.cookies) ? parsed.cookies.length : 0,
       originCount: Array.isArray(parsed.origins) ? parsed.origins.length : 0
     });
   } catch {
-    res.json({ success: true, exists: false, cookieCount: 0, originCount: 0 });
+    res.json({ success: true, role: normalizeAuthRole(role) || 'default', exists: false, cookieCount: 0, originCount: 0 });
   }
 });
 
@@ -1287,9 +1371,10 @@ app.delete('/api/auth/:projectId', (req, res) => {
     res.status(404).json({ success: false, error: 'Project not found' });
     return;
   }
-  const sessionPath = getAuthSessionPath(project);
+  const role = typeof req.query.role === 'string' ? req.query.role : undefined;
+  const sessionPath = getAuthSessionPath(project, role);
   if (fs.existsSync(sessionPath)) fs.unlinkSync(sessionPath);
-  res.json({ success: true });
+  res.json({ success: true, role: normalizeAuthRole(role) || 'default' });
 });
 
 // API Testing Runner (F-16)
