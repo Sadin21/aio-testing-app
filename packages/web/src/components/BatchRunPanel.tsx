@@ -32,7 +32,7 @@ export function BatchRunPanel({
   const [concurrency, setConcurrency] = useState(1);
   const [showBrowser, setShowBrowser] = useState(true);
   const [running, setRunning] = useState(false);
-  const [filter, setFilter] = useState<'all' | 'passed' | 'failed'>('all');
+  const [filter, setFilter] = useState<'all' | 'passed' | 'out_of_scope' | 'failed'>('all');
   const [suiteFilter, setSuiteFilter] = useState<string>(() =>
     activeSuiteId === '__ungrouped__' ? 'ungrouped' : activeSuiteId || 'all'
   );
@@ -74,26 +74,42 @@ export function BatchRunPanel({
     return testCases.filter((tc) => tc.suiteId === suiteFilter);
   }, [testCases, suiteFilter]);
 
+  const isOutOfScope = (status?: string | null) =>
+    String(status || '').toLowerCase() === 'out_of_scope';
+
   const orderedRuns = useMemo(() => {
     const items: Array<{ tc: TestCase; run: RunSummary | null }> = scopedTestCases.map((tc) => ({
       tc,
       run: latestByTc.get(tc.id) || null
     }));
     if (filter === 'passed') return items.filter((i) => i.run?.status === 'passed');
-    if (filter === 'failed') return items.filter((i) => i.run && i.run.status !== 'passed');
+    if (filter === 'out_of_scope') return items.filter((i) => isOutOfScope(i.run?.status));
+    if (filter === 'failed') {
+      return items.filter(
+        (i) => i.run && i.run.status !== 'passed' && !isOutOfScope(i.run.status)
+      );
+    }
     return items;
   }, [scopedTestCases, latestByTc, filter]);
 
   const summaryCounts = useMemo(() => {
     let passed = 0;
+    let outOfScope = 0;
     let failed = 0;
     for (const tc of scopedTestCases) {
       const r = latestByTc.get(tc.id);
       if (!r) continue;
       if (r.status === 'passed') passed++;
+      else if (isOutOfScope(r.status)) outOfScope++;
       else failed++;
     }
-    return { total: scopedTestCases.length, passed, failed, ran: passed + failed };
+    return {
+      total: scopedTestCases.length,
+      passed,
+      outOfScope,
+      failed,
+      ran: passed + outOfScope + failed
+    };
   }, [scopedTestCases, latestByTc]);
 
   useEffect(() => {
@@ -182,6 +198,7 @@ export function BatchRunPanel({
 
   const doneCount = progress && running ? progress.completed : summaryCounts.ran;
   const passedCount = progress && running ? progress.passed : summaryCounts.passed;
+  const outOfScopeCount = summaryCounts.outOfScope;
   const failedCount = progress && running ? progress.failed : summaryCounts.failed;
   const pct = summaryCounts.total > 0 ? Math.round((doneCount / summaryCounts.total) * 100) : 0;
 
@@ -267,6 +284,10 @@ export function BatchRunPanel({
               Passed: {passedCount}
             </span>{' '}
             ·{' '}
+            <span className="font-medium tabular-nums text-[var(--info)]">
+              Out of Scope: {outOfScopeCount}
+            </span>{' '}
+            ·{' '}
             <span className="font-medium tabular-nums text-[var(--danger)]">
               Failed: {failedCount}
             </span>
@@ -277,6 +298,10 @@ export function BatchRunPanel({
           <div
             className="h-full bg-[#10b981] transition-all duration-300"
             style={{ width: `${summaryCounts.total > 0 ? (passedCount / summaryCounts.total) * 100 : 0}%` }}
+          />
+          <div
+            className="h-full bg-[#3b82f6] transition-all duration-300"
+            style={{ width: `${summaryCounts.total > 0 ? (outOfScopeCount / summaryCounts.total) * 100 : 0}%` }}
           />
           <div
             className="h-full bg-[#ef4444] transition-all duration-300"
@@ -317,6 +342,17 @@ export function BatchRunPanel({
         <button
           type="button"
           className={`cursor-pointer rounded-md border-0 px-3 py-1 text-[12px] font-medium transition-colors ${
+            filter === 'out_of_scope'
+              ? 'bg-[var(--bg-surface)] text-[var(--info)] shadow-xs'
+              : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+          onClick={() => setFilter('out_of_scope')}
+        >
+          Out of Scope ({summaryCounts.outOfScope})
+        </button>
+        <button
+          type="button"
+          className={`cursor-pointer rounded-md border-0 px-3 py-1 text-[12px] font-medium transition-colors ${
             filter === 'failed'
               ? 'bg-[var(--bg-surface)] text-[var(--danger)] shadow-xs'
               : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -348,9 +384,17 @@ export function BatchRunPanel({
                         isSelected ? 'bg-[var(--bg-subtle)]' : ''
                       }`}
                     >
-                      <td className="w-[78px]">
+                      <td className="w-[108px]">
                         {run ? (
-                          <span className={run.status === 'passed' ? 'pill-passed' : 'pill-failed'}>
+                          <span
+                            className={
+                              run.status === 'passed'
+                                ? 'pill-passed'
+                                : isOutOfScope(run.status)
+                                  ? 'pill-info'
+                                  : 'pill-failed'
+                            }
+                          >
                             {run.status.toUpperCase()}
                           </span>
                         ) : (

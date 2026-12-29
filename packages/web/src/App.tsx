@@ -112,7 +112,39 @@ export function App() {
     applyLiveProgress
   } = useWorkspaceStore();
 
-  const [tab, setTab] = useState<AppTab>('dashboard');
+  const [tab, setTab] = useState<AppTab>(() => {
+    const validTabs = new Set<string>([
+      'dashboard',
+      'steps',
+      'elements',
+      'results',
+      'batch',
+      'schedules',
+      'api',
+      'export',
+      'settings',
+      'tutorial'
+    ]);
+    try {
+      const fromUrl = new URLSearchParams(window.location.search).get('tab');
+      if (fromUrl && validTabs.has(fromUrl)) return fromUrl as AppTab;
+      const saved = localStorage.getItem('aio_active_tab');
+      if (saved && validTabs.has(saved)) return saved as AppTab;
+    } catch {}
+    return 'dashboard';
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('aio_active_tab', tab);
+      const params = new URLSearchParams(window.location.search);
+      params.set('tab', tab);
+      if (activeProjectId) params.set('project', activeProjectId);
+      if (activeSuiteId) params.set('suite', activeSuiteId);
+      if (activeTestCaseId) params.set('tc', activeTestCaseId);
+      window.history.replaceState(null, '', `/?${params.toString()}`);
+    } catch {}
+  }, [tab, activeProjectId, activeSuiteId, activeTestCaseId]);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       return localStorage.getItem('aio_theme') === 'dark' ? 'dark' : 'light';
@@ -125,6 +157,17 @@ export function App() {
   const [suiteQuery, setSuiteQuery] = useState('');
   const [tcQueryBySuite, setTcQueryBySuite] = useState<Record<string, string>>({});
   const [collapsedSuites, setCollapsedSuites] = useState<Set<string>>(new Set());
+  const collapseInitRef = React.useRef(false);
+
+  useEffect(() => {
+    if (collapseInitRef.current) return;
+    if (!activeProjectId || !activeSuiteId) return;
+    const proj = projects.find((p) => p.id === activeProjectId);
+    if (!proj) return;
+    const allIds = [...(proj.suites || []).map((s) => s.id), '__ungrouped__'];
+    setCollapsedSuites(new Set(allIds.filter((id) => id !== activeSuiteId)));
+    collapseInitRef.current = true;
+  }, [projects, activeProjectId, activeSuiteId]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
