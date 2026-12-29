@@ -26,7 +26,8 @@ body {
 .app-shell {
   display: grid;
   grid-template-columns: 280px 1fr;
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
 }
 
 .sidebar {
@@ -36,6 +37,8 @@ body {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  height: 100vh;
+  overflow-y: auto;
 }
 
 .brand {
@@ -203,6 +206,8 @@ select {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  height: 100vh;
+  overflow: hidden;
 }
 
 .topbar {
@@ -263,7 +268,8 @@ select {
 
 .content {
   padding: 16px 18px;
-  overflow: auto;
+  overflow-y: auto;
+  flex: 1;
 }
 
 .panel {
