@@ -55,7 +55,19 @@ export function generateProjectHtmlReport(project: Project): string {
   const runRows = history
     .map((r) => {
       const failedStep = (r.stepResults || []).find((s) => s.status === 'failed');
-      const failedInfo = failedStep ? `<div style="font-size:11px;color:#b91c1c;margin-top:2px;">Failed at Step #${failedStep.stepOrder} (${escHtml(failedStep.type)})</div>` : '';
+      const failedMeta = failedStep
+        ? [
+            failedStep.targetUrl ? `URL: ${escHtml(failedStep.targetUrl)}` : '',
+            failedStep.expected ? `Expected: ${escHtml(failedStep.expected)}` : '',
+            failedStep.responseActual ? `Actual: ${escHtml(failedStep.responseActual)}` : '',
+            failedStep.requestPayload ? `Payload: ${escHtml(failedStep.requestPayload)}` : ''
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : '';
+      const failedInfo = failedStep
+        ? `<div style="font-size:11px;color:#b91c1c;margin-top:2px;">Failed at Step #${failedStep.stepOrder} (${escHtml(failedStep.type)})</div>${failedMeta ? `<div style="font-size:10px;color:#475569;margin-top:2px;">${failedMeta}</div>` : ''}`
+        : '';
       const shotFile = failedStep?.screenshotFile || (r.stepResults || []).find((s) => s.screenshotFile)?.screenshotFile;
       const shotHtml = shotFile
         ? `<div style="margin-top:4px;"><a href="/api/artifacts/${encodeURIComponent(project.id)}/screenshots/${encodeURIComponent(shotFile)}" target="_blank" style="font-size:11px;">Screenshot (${escHtml(shotFile)})</a></div>`

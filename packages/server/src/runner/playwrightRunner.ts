@@ -248,6 +248,22 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
     const page = await context.newPage();
     page.setDefaultTimeout(timeoutMs);
 
+    // Collect console errors & failed HTTP responses per step
+    let stepConsoleErrors: string[] = [];
+    let stepHttpErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const text = msg.text().slice(0, 200);
+        if (stepConsoleErrors.length < 5) stepConsoleErrors.push(text);
+      }
+    });
+    page.on('response', (res) => {
+      if (res.status() >= 400) {
+        const entry = `HTTP ${res.status()} ${res.url().slice(0, 120)}`;
+        if (stepHttpErrors.length < 5) stepHttpErrors.push(entry);
+      }
+    });
+
     let failedAndStopped = false;
 
     for (let i = 0; i < steps.length; i++) {
@@ -266,8 +282,19 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
       }
 
       const stepStart = Date.now();
+      stepConsoleErrors = [];
+      stepHttpErrors = [];
       const rawVal = interpolateVariables(step.value, options.env);
       const rawUrl = interpolateVariables(step.url || step.value || options.baseUrl, options.env);
+      const isSecretField = /pass|secret|token|pin/i.test(`${step.selector || ''} ${step.value || ''}`);
+      let requestPayload: string | undefined;
+      let responseActual: string | undefined;
+      let expectedVal: string | undefined;
+      if (step.type === 'input' || step.type === 'select' || step.type === 'toggle') {
+        requestPayload = isSecretField && rawVal ? '•••••• (masked)' : rawVal || undefined;
+      } else if (step.type === 'assert_text' || step.type === 'assertion' || step.type === 'assert_css' || step.type === 'assert_url') {
+        expectedVal = rawVal || undefined;
+      }
       let attempt = 0;
       let lastError: string | undefined;
       let usedSelector: string | undefined;
@@ -435,6 +462,7 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
                 tag === 'input' || tag === 'textarea' || tag === 'select'
                   ? (await loc.inputValue({ timeout: timeoutMs })).trim()
                   : (await loc.innerText({ timeout: timeoutMs })).trim();
+              responseActual = isSecretField && actual ? '•••••• (masked)' : actual.slice(0, 200);
               if (rawVal === 'non-empty') {
                 if (!actual) throw new Error(`Expected non-empty value on ${resolvedSel}`);
               } else if (rawVal === 'coords') {
@@ -470,6 +498,9 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
                 failOnStatusCode: false
               });
               const status = response.status();
+              const bodySnippet = (await response.text().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 240);
+              requestPayload = `${method} ${targetUrl}${data ? ` | body: ${isSecretField ? '(masked)' : data.slice(0, 180)}` : ''}`;
+              responseActual = `HTTP ${status}${bodySnippet ? ` | ${bodySnippet}` : ''}`;
               usedSelector = `${method} ${targetUrl} -> HTTP ${status}`;
               selectorType = 'api';
               if (status >= 500) {
@@ -511,6 +542,8 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
                 return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
               };
               const expectedNorm = (hexToRgb(expectedRaw) || expectedRaw).toLowerCase();
+              responseActual = `${prop}=${actualVal}`;
+              expectedVal = `${prop}=${expectedNorm}`;
               if (actualVal.toLowerCase() !== expectedNorm) {
                 throw new Error(`CSS "${prop}" mismatch on ${found.resolvedSelector}: expected "${expectedNorm}", got "${actualVal}"`);
               }
@@ -566,6 +599,7 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
         screenshotInfo = await captureShot(page, step.stepOrder ?? i + 1);
       }
 
+      const currentPageUrl = page.url();
       const result: StepResult = {
         stepId: step.id,
         stepOrder: step.stepOrder ?? i + 1,
@@ -575,6 +609,13 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
         usedSelector,
         selectorType,
         selfHealed: Boolean(passed && selectorType && selectorType !== 'primary'),
+        targetUrl: currentPageUrl || undefined,
+        requestPayload,
+        responseActual,
+        expected: expectedVal,
+        attempts: attempt,
+        consoleErrors: stepConsoleErrors.length > 0 ? [...stepConsoleErrors] : undefined,
+        httpErrors: stepHttpErrors.length > 0 ? [...stepHttpErrors] : undefined,
         error: passed ? undefined : lastError,
         screenshotPath: screenshotInfo?.path ?? null,
         screenshotFile: screenshotInfo?.file ?? null

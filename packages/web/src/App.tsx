@@ -28,6 +28,7 @@ import { LoginScreen, type CurrentUser } from './components/AuthGate';
 import { AppTour } from './components/AppTour';
 import { EnvAutocompleteInput } from './components/EnvAutocompleteInput';
 import { BatchRunPanel } from './components/BatchRunPanel';
+import { StepDetailCard } from './components/StepDetailCard';
 import { APP_LANGUAGES, FOLDER_ICONS, getUiStrings, isRtlLang, type AppLang } from './i18n';
 
 const STEP_TYPES: StepType[] = [
@@ -1171,6 +1172,7 @@ ${activeTestCase.steps
                       </div>
                       {r.usedSelector && <div className="code">{r.usedSelector}</div>}
                       {r.error && <div className="error-text">{r.error}</div>}
+                      <StepDetailCard result={r} />
                       {r.screenshotFile && activeProject && (
                         <img
                           className="shot"

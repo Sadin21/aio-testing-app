@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Play, Square, CheckCircle2, XCircle, Clock, ArrowRight } from 'lucide-react';
 import type { RunSummary, TestCase } from '../types';
+import { StepDetailCard } from './StepDetailCard';
 
 interface Props {
   projectId: string;
@@ -352,6 +353,7 @@ export function BatchRunPanel({
                   </div>
                   {r.usedSelector && <div className="code">{r.usedSelector}</div>}
                   {r.error && <div className="error-text">{r.error}</div>}
+                  <StepDetailCard result={r} />
                   {r.screenshotFile && (
                     <img
                       className="shot"

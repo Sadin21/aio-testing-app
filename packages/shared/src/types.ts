@@ -167,6 +167,13 @@ export interface StepResult {
   usedSelector?: string;
   selectorType?: string;
   selfHealed?: boolean;
+  targetUrl?: string;
+  requestPayload?: string;
+  responseActual?: string;
+  expected?: string;
+  attempts?: number;
+  consoleErrors?: string[];
+  httpErrors?: string[];
   error?: string;
   screenshotPath?: string | null;
   screenshotFile?: string | null;
