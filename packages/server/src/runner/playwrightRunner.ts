@@ -133,6 +133,7 @@ export interface RunPlaybackOptions {
   videosDir: string;
   uploadsDir?: string;
   authSessionPath?: string;
+  geoOverride?: 'allow' | 'deny' | null;
   onProgress?: (event: {
     runId: string;
     stepIndex: number;
@@ -197,6 +198,14 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
     const deviceCtx = resolveDeviceEmulationContext(cfg);
     const hasAuthState =
       Boolean(cfg.useAuthSession && options.authSessionPath && fs.existsSync(options.authSessionPath));
+    const shouldGrantGeo =
+      options.geoOverride === 'allow'
+        ? true
+        : options.geoOverride === 'deny'
+          ? false
+          : Boolean(cfg.grantGeolocation);
+    const geoLat = typeof cfg.defaultLatitude === 'number' ? cfg.defaultLatitude : -6.2088;
+    const geoLng = typeof cfg.defaultLongitude === 'number' ? cfg.defaultLongitude : 106.8456;
     const context = await browser.newContext({
       viewport: deviceCtx.viewport,
       deviceScaleFactor: deviceCtx.deviceScaleFactor,
@@ -206,6 +215,9 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
       locale: deviceCtx.locale,
       timezoneId: deviceCtx.timezoneId,
       ignoreHTTPSErrors: deviceCtx.ignoreHTTPSErrors,
+      ...(shouldGrantGeo
+        ? { permissions: ['geolocation'], geolocation: { latitude: geoLat, longitude: geoLng } }
+        : {}),
       ...(hasAuthState && options.authSessionPath ? { storageState: options.authSessionPath } : {}),
       ...(recordVideo
         ? { recordVideo: { dir: options.videosDir, size: { width: 1280, height: 720 } } }

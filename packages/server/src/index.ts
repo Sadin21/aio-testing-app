@@ -590,6 +590,10 @@ async function executeSuiteBatch(
         videosDir: dirs.videosDir,
         uploadsDir,
         authSessionPath: getAuthSessionPath(project),
+        geoOverride:
+          tc.meta?.geolocation === 'allow' || tc.meta?.geolocation === 'deny'
+            ? tc.meta.geolocation
+            : null,
         onProgress: (ev) => broadcast('runner:step-progress', ev)
       });
       tc.lastRunStatus = deriveExploratoryScenarioStatus(tc.steps) || summary.status;
@@ -662,6 +666,10 @@ app.post('/api/run-dataset', requireRole('admin', 'qa'), async (req, res) => {
       videosDir: dirs.videosDir,
       uploadsDir,
       authSessionPath: getAuthSessionPath(project),
+      geoOverride:
+        tc.meta?.geolocation === 'allow' || tc.meta?.geolocation === 'deny'
+          ? tc.meta.geolocation
+          : null,
       onProgress: (ev) => broadcast('runner:step-progress', ev)
     });
     summaries.push(summary);
@@ -949,6 +957,10 @@ app.post('/api/run', requireRole('admin', 'qa'), async (req, res) => {
     videosDir: dirs.videosDir,
     uploadsDir,
     authSessionPath: getAuthSessionPath(project),
+    geoOverride:
+      tc.meta?.geolocation === 'allow' || tc.meta?.geolocation === 'deny'
+        ? tc.meta.geolocation
+        : null,
     onProgress: (ev) => broadcast('runner:step-progress', ev)
   });
 

@@ -41,7 +41,8 @@ export async function exportProjectToXlsx(project: Project): Promise<Buffer> {
     { header: 'BaseURL', key: 'baseUrl', width: 30 },
     { header: 'PreCondition', key: 'preCondition', width: 26 },
     { header: 'ExpectedResult', key: 'expectedResult', width: 28 },
-    { header: 'StepsCount', key: 'stepsCount', width: 12 }
+    { header: 'StepsCount', key: 'stepsCount', width: 12 },
+    { header: 'Geolocation', key: 'geolocation', width: 14 }
   ];
   tcSheet.getRow(1).font = { bold: true };
   tcSheet.getRow(1).fill = {
@@ -82,7 +83,11 @@ export async function exportProjectToXlsx(project: Project): Promise<Buffer> {
       baseUrl: tc.baseUrl || project.baseUrl,
       preCondition: tc.preCondition || '',
       expectedResult: tc.expectedResult || '',
-      stepsCount: tc.steps?.length || 0
+      stepsCount: tc.steps?.length || 0,
+      geolocation:
+        tc.meta?.geolocation === 'allow' || tc.meta?.geolocation === 'deny'
+          ? String(tc.meta.geolocation)
+          : ''
     });
 
     for (const st of tc.steps || []) {
@@ -143,6 +148,14 @@ export async function importTestCasesFromXlsx(
     const typeRaw = cellText(row.getCell(col('type') || 5).value).toLowerCase();
     const priorityRaw = cellText(row.getCell(col('priority') || 6).value).toLowerCase();
 
+    const geoRaw = col('geolocation') ? cellText(row.getCell(col('geolocation')!).value).toLowerCase() : '';
+    const geoOverride =
+      geoRaw === 'allow' || geoRaw === 'on' || geoRaw === 'yes' || geoRaw === 'true'
+        ? 'allow'
+        : geoRaw === 'deny' || geoRaw === 'off' || geoRaw === 'no' || geoRaw === 'false'
+          ? 'deny'
+          : undefined;
+
     const tc: TestCase = {
       id: `tc_${crypto.randomUUID().slice(0, 8)}`,
       projectId,
@@ -159,6 +172,7 @@ export async function importTestCasesFromXlsx(
       preCondition: cellText(row.getCell(col('precondition') || 9).value) || undefined,
       expectedResult: cellText(row.getCell(col('expectedresult') || 10).value) || undefined,
       lastRunStatus: 'untested',
+      ...(geoOverride ? { meta: { geolocation: geoOverride } } : {}),
       steps: [],
       elements: [],
       createdAt: now,

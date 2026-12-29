@@ -123,6 +123,9 @@ export interface ProjectSettings {
   timezoneId?: string;
   saveAuthSession?: boolean;
   useAuthSession?: boolean;
+  grantGeolocation?: boolean;
+  defaultLatitude?: number;
+  defaultLongitude?: number;
 }
 
 export interface Project {

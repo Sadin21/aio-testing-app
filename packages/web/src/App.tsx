@@ -26,6 +26,7 @@ import { ElementsPanel } from './components/ElementsPanel';
 import { SchedulesPanel } from './components/SchedulesPanel';
 import { LoginScreen, type CurrentUser } from './components/AuthGate';
 import { AppTour } from './components/AppTour';
+import { EnvAutocompleteInput } from './components/EnvAutocompleteInput';
 import { APP_LANGUAGES, FOLDER_ICONS, getUiStrings, isRtlLang, type AppLang } from './i18n';
 
 const STEP_TYPES: StepType[] = [
@@ -393,6 +394,47 @@ export function App() {
       default:
         return `${st.type} ${st.selector || st.value || ''}`.trim();
     }
+  };
+
+  const renderEnvBadges = (rawText?: string) => {
+    if (!rawText || !activeProject) return null;
+    const matches = Array.from(rawText.matchAll(/\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g));
+    if (matches.length === 0) return null;
+    const uniqueKeys = Array.from(new Set(matches.map((m) => m[1])));
+    const env = activeProject.environment || {};
+    return (
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+        {uniqueKeys.map((key) => {
+          const exists = Object.prototype.hasOwnProperty.call(env, key) && env[key] !== '';
+          const isSecret = /pass|secret|token|key|pin/i.test(key);
+          const preview = exists
+            ? isSecret
+              ? '••••••'
+              : String(env[key]).slice(0, 24)
+            : 'belum diset di Settings & Env';
+          return (
+            <span
+              key={key}
+              title={exists ? `{{${key}}} valid (${isSecret ? 'disembunyikan' : env[key]})` : `{{${key}}} belum ada di Environment Variables`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                fontSize: 10,
+                padding: '1px 6px',
+                borderRadius: 4,
+                fontFamily: 'ui-monospace, monospace',
+                border: exists ? '1px solid rgba(16,185,129,0.6)' : '1px solid rgba(239,68,68,0.65)',
+                background: exists ? 'rgba(16,185,129,0.16)' : 'rgba(239,68,68,0.16)',
+                color: exists ? '#6ee7b7' : '#fca5a5'
+              }}
+            >
+              {exists ? '✓' : '⚠'} {`{{${key}}}`} → {preview}
+            </span>
+          );
+        })}
+      </div>
+    );
   };
 
   const displayedResults = lastSummary?.stepResults || liveResults;
@@ -917,11 +959,15 @@ ${activeTestCase.steps
                               ))}
                           </select>
                         ) : st.type === 'navigate' ? (
-                          <input
-                            placeholder="https://... atau {{BASE_URL}}"
-                            value={st.url || ''}
-                            onChange={(e) => handleStepPatch(st.id, { url: e.target.value })}
-                          />
+                          <div>
+                            <EnvAutocompleteInput
+                              placeholder="https://... atau {{BASE_URL}}"
+                              value={st.url || ''}
+                              env={activeProject?.environment || {}}
+                              onChange={(val) => handleStepPatch(st.id, { url: val })}
+                            />
+                            {renderEnvBadges(st.url)}
+                          </div>
                         ) : (
                           <input
                             placeholder="CSS / ARIA / XPath selector..."
@@ -931,11 +977,13 @@ ${activeTestCase.steps
                         )}
                       </td>
                       <td>
-                        <input
-                          placeholder="Value / text / ms..."
+                        <EnvAutocompleteInput
+                          placeholder="Value / text / ms... (ketik {{ untuk env)"
                           value={st.value || ''}
-                          onChange={(e) => handleStepPatch(st.id, { value: e.target.value })}
+                          env={activeProject?.environment || {}}
+                          onChange={(val) => handleStepPatch(st.id, { value: val })}
                         />
+                        {renderEnvBadges(st.value)}
                       </td>
                       <td>
                         <select
@@ -1574,6 +1622,19 @@ tc.test('Status 200', () => expect(res.status).toBe(200));`}</pre>
                     }
                   />
                   Gunakan Auth Session tersimpan
+                </label>
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(activeProject.settings.grantGeolocation)}
+                    onChange={(e) =>
+                      void updateProject({
+                        ...activeProject,
+                        settings: { ...activeProject.settings, grantGeolocation: e.target.checked }
+                      })
+                    }
+                  />
+                  Auto-Allow Geolocation (default: -6.2088, 106.8456)
                 </label>
                 <label className="checkbox-row">
                   <input
