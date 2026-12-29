@@ -46,30 +46,33 @@ export function LoginScreen({ onLogin }: LoginProps) {
   };
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: '#0f172a',
-        padding: 20
-      }}
-    >
+    <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] p-5">
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="panel"
-        style={{ width: '100%', maxWidth: 360 }}
+        className="card w-full max-w-[380px] !p-6"
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-          <Lock size={18} color="#3b82f6" />
-          <h3 style={{ margin: 0 }}>AIO Testing App — Sign In</h3>
+        <div className="mb-5 flex items-center gap-3">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--accent)] text-[var(--accent-fg)]">
+            <Lock size={16} />
+          </div>
+          <div>
+            <h3 className="!m-0 text-[16px] font-semibold text-[var(--text-primary)]">
+              AIO Testing App
+            </h3>
+            <p className="m-0 text-[12px] text-[var(--text-muted)]">
+              Sign in to continue to your workspace
+            </p>
+          </div>
         </div>
-        {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
+        {error && (
+          <div className="mb-3 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-[12px] text-[var(--danger)]">
+            {error}
+          </div>
+        )}
         <div className="form-stack">
-          <label className="muted">Username</label>
+          <label className="text-[12px] font-medium text-[var(--text-secondary)]">Username</label>
           <input value={username} onChange={(e) => setUsername(e.target.value)} required />
-          <label className="muted" style={{ marginTop: 6 }}>Password</label>
+          <label className="mt-1 text-[12px] font-medium text-[var(--text-secondary)]">Password</label>
           <input
             type="password"
             value={password}
@@ -77,7 +80,7 @@ export function LoginScreen({ onLogin }: LoginProps) {
             required
           />
           <button
-            className="btn primary"
+            className="btn primary mt-2 !h-9 w-full"
             type="submit"
             disabled={loading}
             style={{ marginTop: 10 }}

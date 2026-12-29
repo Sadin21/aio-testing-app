@@ -20,45 +20,37 @@ export function StepDetailCard({ result: r }: Props) {
   return (
     <details
       open={r.status === 'failed'}
-      style={{
-        marginTop: 6,
-        background: '#020617',
-        border: '1px solid #334155',
-        borderRadius: 6,
-        padding: '5px 8px',
-        fontSize: 11
-      }}
+      className="mt-2 rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] px-3 py-2 text-[11.5px]"
     >
-      <summary style={{ cursor: 'pointer', color: '#94a3b8', fontWeight: 600 }}>
+      <summary className="cursor-pointer select-none font-semibold text-[var(--text-secondary)]">
         Detail Teknis {r.attempts && r.attempts > 1 ? `(${r.attempts}x attempts)` : ''}
       </summary>
-      <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: '4px 8px', marginTop: 6 }}>
+      <div className="mt-2 grid grid-cols-[118px_1fr] gap-x-2.5 gap-y-1.5">
         {r.targetUrl && (
           <>
-            <span className="muted">URL Halaman:</span>
-            <code style={{ color: '#7dd3fc', wordBreak: 'break-all' }}>{r.targetUrl}</code>
+            <span className="text-[var(--text-muted)]">URL Halaman:</span>
+            <code className="break-all font-mono text-[var(--info)]">{r.targetUrl}</code>
           </>
         )}
         {r.requestPayload && (
           <>
-            <span className="muted">Payload/Request:</span>
-            <code style={{ color: '#fde68a', wordBreak: 'break-all' }}>{r.requestPayload}</code>
+            <span className="text-[var(--text-muted)]">Payload/Request:</span>
+            <code className="break-all font-mono text-[var(--warn)]">{r.requestPayload}</code>
           </>
         )}
         {r.expected && (
           <>
-            <span className="muted">Expected:</span>
-            <code style={{ color: '#93c5fd', wordBreak: 'break-all' }}>{r.expected}</code>
+            <span className="text-[var(--text-muted)]">Expected:</span>
+            <code className="break-all font-mono text-[var(--text-primary)]">{r.expected}</code>
           </>
         )}
         {r.responseActual && (
           <>
-            <span className="muted">Response/Actual:</span>
+            <span className="text-[var(--text-muted)]">Response/Actual:</span>
             <code
-              style={{
-                color: r.status === 'passed' ? '#6ee7b7' : '#fca5a5',
-                wordBreak: 'break-all'
-              }}
+              className={`break-all font-mono ${
+                r.status === 'passed' ? 'text-[var(--success)]' : 'text-[var(--danger)]'
+              }`}
             >
               {r.responseActual}
             </code>
@@ -66,14 +58,14 @@ export function StepDetailCard({ result: r }: Props) {
         )}
         {r.httpErrors && r.httpErrors.length > 0 && (
           <>
-            <span className="muted">HTTP ≥400:</span>
-            <code style={{ color: '#fca5a5', wordBreak: 'break-all' }}>{r.httpErrors.join(' | ')}</code>
+            <span className="text-[var(--text-muted)]">HTTP ≥400:</span>
+            <code className="break-all font-mono text-[var(--danger)]">{r.httpErrors.join(' | ')}</code>
           </>
         )}
         {r.consoleErrors && r.consoleErrors.length > 0 && (
           <>
-            <span className="muted">Console Error:</span>
-            <code style={{ color: '#fca5a5', wordBreak: 'break-all' }}>{r.consoleErrors.join(' | ')}</code>
+            <span className="text-[var(--text-muted)]">Console Error:</span>
+            <code className="break-all font-mono text-[var(--danger)]">{r.consoleErrors.join(' | ')}</code>
           </>
         )}
       </div>

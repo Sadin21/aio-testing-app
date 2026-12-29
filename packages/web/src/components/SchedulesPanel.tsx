@@ -170,21 +170,12 @@ export function SchedulesPanel({ projectId, testCases, authHeaders, onRan }: Pro
         </table>
       )}
 
-      <h4>CI Webhook Trigger (GitHub Actions / GitLab CI)</h4>
-      <pre
-        className="code"
-        style={{
-          background: '#0f172a',
-          padding: 10,
-          borderRadius: 6,
-          border: '1px solid #334155',
-          overflowX: 'auto'
-        }}
-      >
+      <h4 className="mb-2 mt-4">CI Webhook Trigger (GitHub Actions / GitLab CI)</h4>
+      <pre className="code overflow-x-auto p-3 leading-relaxed">
         {webhookCurl}
       </pre>
-      <div className="muted">
-        Set env <code>CI_WEBHOOK_SECRET</code> di server/docker-compose untuk mengamankan endpoint trigger.
+      <div className="muted mt-2">
+        Set env <code className="font-mono">CI_WEBHOOK_SECRET</code> di server/docker-compose untuk mengamankan endpoint trigger.
       </div>
     </div>
   );

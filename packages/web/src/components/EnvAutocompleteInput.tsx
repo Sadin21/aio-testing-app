@@ -60,11 +60,11 @@ export function EnvAutocompleteInput({ value, placeholder, env, onChange }: Prop
       <input
         placeholder={placeholder}
         value={value}
-        style={
+        className={
           status === 'valid'
-            ? { borderColor: '#10b981', color: '#6ee7b7', fontFamily: 'ui-monospace, monospace' }
+            ? '!border-[var(--success-solid)] !font-mono !text-[var(--success)]'
             : status === 'missing'
-              ? { borderColor: '#ef4444', color: '#fca5a5', fontFamily: 'ui-monospace, monospace' }
+              ? '!border-[var(--danger-solid)] !font-mono !text-[var(--danger)]'
               : undefined
         }
         onFocus={() => setOpen(true)}
@@ -79,21 +79,8 @@ export function EnvAutocompleteInput({ value, placeholder, env, onChange }: Prop
 
       {showDropdown && filtered.length > 0 && (
         <div
-          style={{
-            position: 'absolute',
-            top: 'calc(100% + 4px)',
-            left: 0,
-            minWidth: 260,
-            maxWidth: 360,
-            maxHeight: 240,
-            overflowY: 'auto',
-            background: '#18181b',
-            border: '1px solid #3f3f46',
-            borderRadius: 8,
-            boxShadow: '0 12px 28px rgba(0,0,0,0.55)',
-            zIndex: 50,
-            padding: 4
-          }}
+          className="absolute top-[calc(100%+4px)] left-0 z-50 max-h-[240px] min-w-[260px] max-w-[360px] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-1"
+          style={{ boxShadow: 'var(--shadow-popover)' }}
         >
           {filtered.map(([k, v], idx) => {
             const isSecret = /pass|secret|token|key|pin/i.test(k);
@@ -107,48 +94,19 @@ export function EnvAutocompleteInput({ value, placeholder, env, onChange }: Prop
                   pickKey(k);
                 }}
                 onMouseEnter={() => setActiveIndex(idx)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 8,
-                  padding: '7px 10px',
-                  borderRadius: 6,
-                  cursor: 'pointer',
-                  background: isActive ? '#27272a' : 'transparent'
-                }}
+                className={`flex cursor-pointer items-start gap-2 rounded-lg px-2.5 py-1.5 transition-colors ${
+                  isActive ? 'bg-[var(--bg-subtle)]' : 'bg-transparent'
+                }`}
               >
-                <span
-                  style={{
-                    width: 18,
-                    height: 18,
-                    borderRadius: 4,
-                    background: '#065f46',
-                    color: '#34d399',
-                    fontSize: 10,
-                    fontWeight: 700,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    marginTop: 1
-                  }}
-                >
+                <span className="mt-0.5 inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded bg-[var(--success-bg)] text-[10px] font-bold text-[var(--success)] border border-[var(--success-border)]">
                   E
                 </span>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: '#f4f4f5', fontFamily: 'ui-monospace, monospace' }}>
+                <div className="min-w-0">
+                  <div className="font-mono text-[12px] font-semibold text-[var(--text-primary)]">
                     {k}
                   </div>
                   {preview && (
-                    <div
-                      style={{
-                        fontSize: 11,
-                        color: '#a1a1aa',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap'
-                      }}
-                    >
+                    <div className="truncate text-[11px] text-[var(--text-muted)]">
                       {preview}
                     </div>
                   )}

@@ -18,7 +18,15 @@ import {
   Clock,
   Layers,
   LogOut,
-  Upload
+  Upload,
+  LayoutDashboard,
+  Search,
+  Sun,
+  Moon,
+  ChevronsUpDown,
+  BookOpen,
+  Code2,
+  PanelLeft
 } from 'lucide-react';
 import { useWorkspaceStore } from './store';
 import type { BrowserType, ExploratoryStatus, StepType, TestStep } from './types';
@@ -29,6 +37,8 @@ import { AppTour } from './components/AppTour';
 import { EnvAutocompleteInput } from './components/EnvAutocompleteInput';
 import { BatchRunPanel } from './components/BatchRunPanel';
 import { StepDetailCard } from './components/StepDetailCard';
+import { DashboardPanel } from './components/DashboardPanel';
+import { SearchCommandModal, type AppTab } from './components/SearchCommandModal';
 import { APP_LANGUAGES, FOLDER_ICONS, getUiStrings, isRtlLang, type AppLang } from './i18n';
 
 const STEP_TYPES: StepType[] = [
@@ -83,7 +93,34 @@ export function App() {
     applyLiveProgress
   } = useWorkspaceStore();
 
-  const [tab, setTab] = useState<'steps' | 'elements' | 'results' | 'batch' | 'schedules' | 'api' | 'settings' | 'tutorial'>('steps');
+  const [tab, setTab] = useState<AppTab>('dashboard');
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return localStorage.getItem('aio_theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [showNewProjForm, setShowNewProjForm] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('aio_theme', theme);
+    } catch {}
+  }, [theme]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
   const [authEnabled, setAuthEnabled] = useState(false);
   const [authToken, setAuthToken] = useState<string | null>(() => {
     try {
@@ -421,18 +458,7 @@ export function App() {
             <span
               key={key}
               title={exists ? `{{${key}}} valid (${isSecret ? 'disembunyikan' : env[key]})` : `{{${key}}} belum ada di Environment Variables`}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-                fontSize: 10,
-                padding: '1px 6px',
-                borderRadius: 4,
-                fontFamily: 'ui-monospace, monospace',
-                border: exists ? '1px solid rgba(16,185,129,0.6)' : '1px solid rgba(239,68,68,0.65)',
-                background: exists ? 'rgba(16,185,129,0.16)' : 'rgba(239,68,68,0.16)',
-                color: exists ? '#6ee7b7' : '#fca5a5'
-              }}
+              className={exists ? 'pill-passed !py-0.5 !font-mono !text-[10.5px]' : 'pill-failed !py-0.5 !font-mono !text-[10.5px]'}
             >
               {exists ? '✓' : '⚠'} {`{{${key}}}`} → {preview}
             </span>
@@ -484,8 +510,27 @@ export function App() {
     );
   }
 
+  const tabLabelMap: Record<AppTab, string> = {
+    dashboard: 'Dashboard',
+    steps: t.steps,
+    elements: t.elements,
+    results: t.results,
+    batch: 'Batch Run',
+    schedules: t.schedules,
+    api: t.apiExport,
+    settings: t.settings,
+    tutorial: t.guide
+  };
+
   return (
     <div className="app-shell" dir={isRtlLang(lang) ? 'rtl' : 'ltr'}>
+      <SearchCommandModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        testCases={activeProject?.testCases || []}
+        onSelectTestCase={(id) => setActiveTestCase(id)}
+        onSelectTab={(nextTab) => setTab(nextTab)}
+      />
       {showTour && (
         <AppTour
           onClose={() => {
@@ -497,291 +542,396 @@ export function App() {
         />
       )}
       <aside className="sidebar">
-        <div className="brand">
-          <strong>AIO Testing App</strong>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span className="badge">v0.2.0</span>
-            {authEnabled && currentUser && (
-              <button
-                className="icon-btn"
-                title={`Logout (${currentUser.username} · ${currentUser.role})`}
-                onClick={() => {
-                  localStorage.removeItem('aio_auth_token');
-                  setAuthToken(null);
-                  setCurrentUser(null);
-                }}
-              >
-                <LogOut size={13} />
-              </button>
-            )}
+        {/* Project / Org Switcher Header (TestDino style) */}
+        <div className="flex h-[56px] shrink-0 items-center justify-between border-b border-[var(--border)] px-3.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[var(--accent)] text-[12px] font-bold text-[var(--accent-fg)]">
+              {(activeProject?.name || 'A').charAt(0).toUpperCase()}
+            </span>
+            <div className="min-w-0">
+              <div className="truncate text-[13px] font-semibold leading-tight text-[var(--text-primary)]">
+                {activeProject?.name || 'AIO Testing App'}
+              </div>
+              <div className="text-[10.5px] text-[var(--text-muted)]">v0.2.0</div>
+            </div>
           </div>
-        </div>
-
-        <div className="section">
-          <div className="section-title">{t.projects}</div>
-          <div className="form-stack">
-            <input
-              placeholder="Nama project..."
-              value={newProjName}
-              onChange={(e) => setNewProjName(e.target.value)}
-            />
-            <input
-              placeholder="Base URL (https://...)"
-              value={newProjUrl}
-              onChange={(e) => setNewProjUrl(e.target.value)}
-            />
+          <div className="flex items-center gap-0.5">
             <button
-              className="btn primary"
-              onClick={() => {
-                if (!newProjName.trim()) return;
-                void createProject(newProjName, newProjUrl);
-                setNewProjName('');
-              }}
+              type="button"
+              className="icon-btn"
+              title={showNewProjForm ? 'Tutup form project' : 'Tambah project baru'}
+              onClick={() => setShowNewProjForm((prev) => !prev)}
             >
-              <Plus size={14} /> Tambah Project
+              <ChevronsUpDown size={14} />
             </button>
           </div>
-          <ul className="list">
-            {projects.map((p) => (
-              <li
-                key={p.id}
-                className={p.id === activeProjectId ? 'active' : ''}
-                onClick={() => setActiveProject(p.id)}
-              >
-                <span className="ellipsis">{p.name}</span>
-                <button
-                  className="icon-btn"
-                  title="Hapus project"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void deleteProject(p.id);
-                  }}
-                >
-                  <Trash2 size={13} />
-                </button>
-              </li>
-            ))}
-          </ul>
         </div>
 
-        {activeProject && (
-          <div className="section">
-            <div className="section-title" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  style={{ width: 'auto' }}
-                  checked={
-                    activeProject.testCases.length > 0 &&
-                    selectedTcIds.size === activeProject.testCases.length
-                  }
-                  onChange={(e) => {
-                    if (e.target.checked) {
-                      setSelectedTcIds(new Set(activeProject.testCases.map((tc) => tc.id)));
-                    } else {
-                      setSelectedTcIds(new Set());
-                    }
-                  }}
-                />
-                <span>{t.testCases} ({activeProject.testCases.length})</span>
-              </label>
-              {selectedTcIds.size > 0 && (
-                <button
-                  className="btn danger"
-                  style={{ padding: '2px 7px', fontSize: 10 }}
-                  title={`Hapus ${selectedTcIds.size} test case terpilih`}
-                  onClick={() => {
-                    void deleteTestCases(Array.from(selectedTcIds));
-                    setSelectedTcIds(new Set());
-                  }}
-                >
-                  <Trash2 size={11} /> {selectedTcIds.size}
-                </button>
-              )}
-            </div>
-            <div className="form-row">
-              <input
-                placeholder="Nama scenario..."
-                value={newTcName}
-                onChange={(e) => setNewTcName(e.target.value)}
-              />
+        {/* Scrollable Sidebar Body */}
+        <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-3.5">
+          <div>
+            <div className="mb-2 flex items-center justify-between px-1">
+              <span className="section-title !m-0">{t.projects}</span>
               <button
-                className="btn primary"
-                title="Tambah Test Case"
-                onClick={() => {
-                  if (!newTcName.trim()) return;
-                  void createTestCase(newTcName, '');
-                  setNewTcName('');
-                }}
+                type="button"
+                className="icon-btn !p-1"
+                title="Tambah Project"
+                onClick={() => setShowNewProjForm((prev) => !prev)}
               >
-                <Plus size={14} />
+                <Plus size={13} />
               </button>
             </div>
-            <ul className="list">
-              {activeProject.testCases.map((tc) => (
-                <li
-                  key={tc.id}
-                  className={tc.id === activeTestCaseId ? 'active' : ''}
-                  onClick={() => setActiveTestCase(tc.id)}
+            {showNewProjForm && (
+              <div className="form-stack mb-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-2.5">
+                <input
+                  placeholder="Nama project..."
+                  value={newProjName}
+                  onChange={(e) => setNewProjName(e.target.value)}
+                />
+                <input
+                  placeholder="Base URL (https://...)"
+                  value={newProjUrl}
+                  onChange={(e) => setNewProjUrl(e.target.value)}
+                />
+                <button
+                  className="btn primary w-full"
+                  onClick={() => {
+                    if (!newProjName.trim()) return;
+                    void createProject(newProjName, newProjUrl);
+                    setNewProjName('');
+                    setShowNewProjForm(false);
+                  }}
                 >
-                  <div className="tc-item">
-                    <input
-                      type="checkbox"
-                      style={{ width: 'auto', flexShrink: 0 }}
-                      checked={selectedTcIds.has(tc.id)}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={(e) => {
-                        setSelectedTcIds((prev) => {
-                          const next = new Set(prev);
-                          if (e.target.checked) next.add(tc.id);
-                          else next.delete(tc.id);
-                          return next;
-                        });
-                      }}
-                    />
-                    <span className={`dot ${tc.lastRunStatus}`} />
-                    <span className="ellipsis">
-                      {tc.scenarioCode}: {tc.name}
-                    </span>
-                  </div>
+                  <Plus size={13} /> Tambah Project
+                </button>
+              </div>
+            )}
+            <ul className="list">
+              {projects.map((p) => (
+                <li
+                  key={p.id}
+                  className={p.id === activeProjectId ? 'active' : ''}
+                  onClick={() => setActiveProject(p.id)}
+                >
+                  <span className="ellipsis">{p.name}</span>
                   <button
                     className="icon-btn"
-                    title="Hapus test case"
+                    title="Hapus project"
                     onClick={(e) => {
                       e.stopPropagation();
-                      setSelectedTcIds((prev) => {
-                        const next = new Set(prev);
-                        next.delete(tc.id);
-                        return next;
-                      });
-                      void deleteTestCase(tc.id);
+                      void deleteProject(p.id);
                     }}
                   >
-                    <Trash2 size={13} />
+                    <Trash2 size={12} />
                   </button>
                 </li>
               ))}
             </ul>
           </div>
-        )}
 
-        {dbStats && (
-          <div className="stats-footer">
-            <Database size={13} />
-            <span>
-              SQLite WAL · {dbStats.projects}P / {dbStats.testCases}TC / {dbStats.testSteps}S
-            </span>
+          {activeProject && (
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="mb-2 flex items-center justify-between gap-2 px-1">
+                <label className="section-title !m-0 inline-flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={
+                      activeProject.testCases.length > 0 &&
+                      selectedTcIds.size === activeProject.testCases.length
+                    }
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setSelectedTcIds(new Set(activeProject.testCases.map((tc) => tc.id)));
+                      } else {
+                        setSelectedTcIds(new Set());
+                      }
+                    }}
+                  />
+                  <span>{t.testCases} ({activeProject.testCases.length})</span>
+                </label>
+                {selectedTcIds.size > 0 && (
+                  <button
+                    className="btn danger !h-6 !px-2 !text-[10.5px]"
+                    title={`Hapus ${selectedTcIds.size} test case terpilih`}
+                    onClick={() => {
+                      void deleteTestCases(Array.from(selectedTcIds));
+                      setSelectedTcIds(new Set());
+                    }}
+                  >
+                    <Trash2 size={11} /> {selectedTcIds.size}
+                  </button>
+                )}
+              </div>
+              <div className="form-row !mb-2">
+                <input
+                  placeholder="Nama scenario..."
+                  className="!h-8 !text-[12px]"
+                  value={newTcName}
+                  onChange={(e) => setNewTcName(e.target.value)}
+                />
+                <button
+                  className="btn primary !h-8 !w-8 !shrink-0 !p-0"
+                  title="Tambah Test Case"
+                  onClick={() => {
+                    if (!newTcName.trim()) return;
+                    void createTestCase(newTcName, '');
+                    setNewTcName('');
+                  }}
+                >
+                  <Plus size={14} />
+                </button>
+              </div>
+              <ul className="list">
+                {activeProject.testCases.map((tc) => (
+                  <li
+                    key={tc.id}
+                    className={tc.id === activeTestCaseId ? 'active' : ''}
+                    onClick={() => {
+                      setActiveTestCase(tc.id);
+                      if (tab === 'dashboard') setTab('steps');
+                    }}
+                  >
+                    <div className="tc-item">
+                      <input
+                        type="checkbox"
+                        className="shrink-0"
+                        checked={selectedTcIds.has(tc.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => {
+                          setSelectedTcIds((prev) => {
+                            const next = new Set(prev);
+                            if (e.target.checked) next.add(tc.id);
+                            else next.delete(tc.id);
+                            return next;
+                          });
+                        }}
+                      />
+                      <span className={`dot ${tc.lastRunStatus}`} />
+                      <span className="ellipsis">
+                        {tc.scenarioCode}: {tc.name}
+                      </span>
+                    </div>
+                    <button
+                      className="icon-btn"
+                      title="Hapus test case"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedTcIds((prev) => {
+                          const next = new Set(prev);
+                          next.delete(tc.id);
+                          return next;
+                        });
+                        void deleteTestCase(tc.id);
+                      }}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+
+        {/* Bottom User / DB Stats Footer */}
+        <div className="stats-footer justify-between">
+          <div className="flex min-w-0 items-center gap-2.5">
+            {currentUser ? (
+              <>
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[var(--info-bg)] text-[11px] font-bold text-[var(--info)]">
+                  {currentUser.username.slice(0, 2).toUpperCase()}
+                </span>
+                <div className="min-w-0">
+                  <div className="truncate text-[12px] font-semibold text-[var(--text-primary)]">
+                    {currentUser.username}
+                  </div>
+                  <div className="truncate text-[10.5px] text-[var(--text-muted)]">
+                    {currentUser.role}
+                  </div>
+                </div>
+              </>
+            ) : dbStats ? (
+              <>
+                <Database size={14} className="shrink-0 text-[var(--text-muted)]" />
+                <span className="truncate">
+                  {dbStats.projects}P · {dbStats.testCases}TC · {dbStats.testSteps}S
+                </span>
+              </>
+            ) : null}
           </div>
-        )}
+          {authEnabled && currentUser && (
+            <button
+              className="icon-btn"
+              title={`Logout (${currentUser.username})`}
+              onClick={() => {
+                localStorage.removeItem('aio_auth_token');
+                setAuthToken(null);
+                setCurrentUser(null);
+              }}
+            >
+              <LogOut size={13} />
+            </button>
+          )}
+        </div>
       </aside>
 
       <main className="workspace">
+        {/* Global Topbar (TestDino style: Breadcrumb left, Search Ctrl+K + Theme Toggle right) */}
         <header className="topbar">
-          <div>
-            <h1>{activeTestCase ? `${activeTestCase.scenarioCode} — ${activeTestCase.name}` : activeProject?.name || 'Pilih atau buat Project'}</h1>
-            {activeProject && <div className="subtitle">{activeProject.baseUrl}</div>}
+          <div className="flex min-w-0 items-center gap-2 text-[13px]">
+            <PanelLeft size={15} className="shrink-0 text-[var(--text-muted)]" />
+            <span className="truncate text-[var(--text-muted)]">
+              {activeProject?.name || 'Workspace'}
+            </span>
+            <span className="text-[var(--text-muted)]">/</span>
+            <span className="truncate font-semibold text-[var(--text-primary)]">
+              {tabLabelMap[tab]}
+            </span>
           </div>
 
-          <div className="controls">
-            <select
-              value={lang}
-              onChange={(e) => setLang(e.target.value as AppLang)}
-              title="Language (10 i18n)"
-              style={{ width: 72 }}
-            >
-              {APP_LANGUAGES.map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.code.toUpperCase()}
-                </option>
-              ))}
-            </select>
-            <select
-              value={browser}
-              onChange={(e) => setBrowser(e.target.value as BrowserType)}
-              disabled={running || recording}
-            >
-              <option value="chromium">Chromium</option>
-              <option value="firefox">Firefox</option>
-              <option value="webkit">WebKit</option>
-            </select>
-
-            {activeProject && (
-              <label
-                className="checkbox-row"
-                style={{ margin: 0, cursor: 'pointer', fontSize: 11, whiteSpace: 'nowrap' }}
-                title="Centang untuk menampilkan jendela browser saat Run"
-              >
-                <input
-                  type="checkbox"
-                  checked={!activeProject.settings.headless}
-                  disabled={running || recording}
-                  onChange={(e) =>
-                    void updateProject({
-                      ...activeProject,
-                      settings: { ...activeProject.settings, headless: !e.target.checked }
-                    })
-                  }
-                />
-                Browser Tampil
-              </label>
-            )}
-
+          <div className="flex shrink-0 items-center gap-2">
             <button
-              className={recording ? 'btn danger' : 'btn'}
-              disabled={!activeTestCase || running}
-              onClick={() => void handleToggleRecord()}
-              title={`Chrome Extension WS clients: ${extClients}`}
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              className="flex h-8 cursor-pointer items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] px-2.5 text-[12px] text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
             >
-              <Circle size={12} fill={recording ? '#fff' : '#f43f5e'} color={recording ? '#fff' : '#f43f5e'} />
-              {recording ? 'Stop Record' : 'Record'}
+              <Search size={13} />
+              <span className="hidden sm:inline">Search test cases...</span>
+              <kbd className="rounded border border-[var(--border)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-muted)]">
+                Ctrl+K
+              </kbd>
             </button>
 
-            {recording && (
-              <button className="btn" onClick={() => void handleCaptureShot()} title="Capture Screenshot">
-                <Camera size={14} />
-              </button>
-            )}
-
-            {!running ? (
-              <button
-                className="btn success"
-                disabled={!activeTestCase || activeTestCase.steps.length === 0}
-                title={
-                  !activeTestCase
-                    ? 'Pilih test case dulu'
-                    : activeTestCase.steps.length === 0
-                      ? 'Belum ada step — klik Record atau Tambah Step dulu'
-                      : 'Jalankan test case'
-                }
-                onClick={() => {
-                  setTab('results');
-                  void runActiveTestCase(browser);
-                }}
-              >
-                <Play size={14} /> Run
-              </button>
-            ) : (
-              <>
-                {!paused ? (
-                  <button className="btn" onClick={() => void pauseRun()}>
-                    <Pause size={14} /> Pause
-                  </button>
-                ) : (
-                  <button className="btn success" onClick={() => void resumeRun()}>
-                    <Play size={14} /> Resume
-                  </button>
-                )}
-                <button className="btn danger" onClick={() => void stopRun()}>
-                  <Square size={14} /> Stop
-                </button>
-              </>
-            )}
+            <button
+              type="button"
+              className="icon-btn h-8 w-8 border border-[var(--border)] bg-[var(--bg-surface)]"
+              title={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
+              onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+            >
+              {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+            </button>
           </div>
         </header>
+
+        {/* Active TC Context Bar (shown outside Dashboard for fast actions) */}
+        {tab !== 'dashboard' && (
+          <div className="context-bar">
+            <div className="min-w-0">
+              <h1 className="m-0 truncate text-[15px] font-semibold text-[var(--text-primary)]">
+                {activeTestCase
+                  ? `${activeTestCase.scenarioCode} — ${activeTestCase.name}`
+                  : activeProject?.name || 'Pilih atau buat Project'}
+              </h1>
+              {activeProject && <div className="subtitle truncate">{activeProject.baseUrl}</div>}
+            </div>
+
+            <div className="controls">
+              <select
+                value={lang}
+                onChange={(e) => setLang(e.target.value as AppLang)}
+                title="Language (10 i18n)"
+                className="!w-[68px]"
+              >
+                {APP_LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.code.toUpperCase()}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={browser}
+                onChange={(e) => setBrowser(e.target.value as BrowserType)}
+                disabled={running || recording}
+              >
+                <option value="chromium">Chromium</option>
+                <option value="firefox">Firefox</option>
+                <option value="webkit">WebKit</option>
+              </select>
+
+              {activeProject && (
+                <label
+                  className="checkbox-row m-0 whitespace-nowrap !text-[12px]"
+                  title="Centang untuk menampilkan jendela browser saat Run"
+                >
+                  <input
+                    type="checkbox"
+                    checked={!activeProject.settings.headless}
+                    disabled={running || recording}
+                    onChange={(e) =>
+                      void updateProject({
+                        ...activeProject,
+                        settings: { ...activeProject.settings, headless: !e.target.checked }
+                      })
+                    }
+                  />
+                  Browser Tampil
+                </label>
+              )}
+
+              <button
+                className={recording ? 'btn danger' : 'btn'}
+                disabled={!activeTestCase || running}
+                onClick={() => void handleToggleRecord()}
+                title={`Chrome Extension WS clients: ${extClients}`}
+              >
+                <Circle
+                  size={11}
+                  fill={recording ? 'currentColor' : '#ef4444'}
+                  color={recording ? 'currentColor' : '#ef4444'}
+                />
+                {recording ? 'Stop Record' : 'Record'}
+              </button>
+
+              {recording && (
+                <button className="btn" onClick={() => void handleCaptureShot()} title="Capture Screenshot">
+                  <Camera size={14} />
+                </button>
+              )}
+
+              {!running ? (
+                <button
+                  className="btn success"
+                  disabled={!activeTestCase || activeTestCase.steps.length === 0}
+                  title={
+                    !activeTestCase
+                      ? 'Pilih test case dulu'
+                      : activeTestCase.steps.length === 0
+                        ? 'Belum ada step — klik Record atau Tambah Step dulu'
+                        : 'Jalankan test case'
+                  }
+                  onClick={() => {
+                    setTab('results');
+                    void runActiveTestCase(browser);
+                  }}
+                >
+                  <Play size={13} /> Run
+                </button>
+              ) : (
+                <>
+                  {!paused ? (
+                    <button className="btn" onClick={() => void pauseRun()}>
+                      <Pause size={13} /> Pause
+                    </button>
+                  ) : (
+                    <button className="btn success" onClick={() => void resumeRun()}>
+                      <Play size={13} /> Resume
+                    </button>
+                  )}
+                  <button className="btn danger" onClick={() => void stopRun()}>
+                    <Square size={13} /> Stop
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
 
         {error && <div className="alert error">{error}</div>}
 
         <nav className="tabs">
+          <button className={tab === 'dashboard' ? 'active' : ''} onClick={() => setTab('dashboard')}>
+            <LayoutDashboard size={14} /> Dashboard
+          </button>
           <button className={tab === 'steps' ? 'active' : ''} onClick={() => setTab('steps')}>
             <ListChecks size={14} /> {t.steps} ({activeTestCase?.steps.length || 0})
           </button>
@@ -798,17 +948,37 @@ export function App() {
             <Clock size={14} /> {t.schedules}
           </button>
           <button className={tab === 'api' ? 'active' : ''} onClick={() => setTab('api')}>
-            {t.apiExport}
+            <Code2 size={14} /> {t.apiExport}
           </button>
           <button className={tab === 'settings' ? 'active' : ''} onClick={() => setTab('settings')}>
             <Settings size={14} /> {t.settings}
           </button>
           <button className={tab === 'tutorial' ? 'active' : ''} onClick={() => setTab('tutorial')}>
-            {t.guide}
+            <BookOpen size={14} /> {t.guide}
           </button>
         </nav>
 
         <section className="content">
+          {tab === 'dashboard' && activeProject && (
+            <DashboardPanel
+              project={activeProject}
+              onRefresh={() => void loadWorkspace()}
+              onOpenBatchRun={() => setTab('batch')}
+              onSelectTestCase={(tcId) => {
+                setActiveTestCase(tcId);
+                setTab('steps');
+              }}
+            />
+          )}
+          {tab === 'dashboard' && !activeProject && (
+            <div className="card mx-auto max-w-[520px] py-12 text-center">
+              <h3 className="!mb-2">Belum ada project dipilih</h3>
+              <p className="muted mb-4">Klik ikon + di sidebar kiri untuk membuat project pertamamu.</p>
+              <button className="btn primary" onClick={() => setShowNewProjForm(true)}>
+                <Plus size={14} /> Buat Project Pertama
+              </button>
+            </div>
+          )}
           {tab === 'steps' && activeTestCase && (
             <div className="panel">
               <div className="panel-header">
@@ -855,18 +1025,7 @@ export function App() {
                 </div>
               </div>
               {scriptMode ? (
-                <pre
-                  className="code"
-                  style={{
-                    background: '#020617',
-                    padding: 14,
-                    borderRadius: 8,
-                    border: '1px solid #334155',
-                    overflow: 'auto',
-                    maxHeight: 420,
-                    lineHeight: 1.6
-                  }}
-                >{`import { test, expect } from '@playwright/test';
+                <pre className="code max-h-[420px] overflow-auto rounded-lg p-3.5 leading-relaxed">{`import { test, expect } from '@playwright/test';
 
 test('${activeTestCase.scenarioCode}: ${activeTestCase.name.replace(/'/g, "\\'")}', async ({ page }) => {
 ${activeTestCase.steps
@@ -1035,7 +1194,7 @@ ${activeTestCase.steps
                     </tr>
                         {expandedNoteStepId === st.id && (
                       <tr>
-                        <td colSpan={7} style={{ background: '#0f172a', padding: 10 }}>
+                        <td colSpan={7} className="bg-[var(--bg-muted)] p-3">
                           <div className="grid-2" style={{ marginBottom: 0 }}>
                             <label>
                               Expected Result (Step #{idx + 1})
@@ -1195,21 +1354,12 @@ ${activeTestCase.steps
               )}
 
               {activeProject && activeTestCase && (
-                <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid #334155' }}>
-                  <h4>Data-Driven Loop Runner (JSON Array)</h4>
-                  <div className="form-row" style={{ alignItems: 'flex-start' }}>
+                <div className="mt-4 border-t border-[var(--border)] pt-3">
+                  <h4 className="!mb-2">Data-Driven Loop Runner (JSON Array)</h4>
+                  <div className="form-row !items-start">
                     <textarea
                       rows={3}
-                      style={{
-                        flex: 1,
-                        background: '#0f172a',
-                        color: '#f1f5f9',
-                        border: '1px solid #334155',
-                        borderRadius: 6,
-                        padding: 8,
-                        fontFamily: 'monospace',
-                        fontSize: 11
-                      }}
+                      className="flex-1 font-mono !text-[11.5px]"
                       placeholder='[{"USERNAME":"user1","PASS":"123"},{"USERNAME":"user2","PASS":"456"}]'
                       value={datasetText}
                       onChange={(e) => setDatasetText(e.target.value)}
@@ -1342,16 +1492,7 @@ ${activeTestCase.steps
                 </button>
               </div>
               {showScriptGuide && (
-                <pre
-                  className="code"
-                  style={{
-                    background: '#020617',
-                    padding: 10,
-                    borderRadius: 6,
-                    border: '1px solid #334155',
-                    marginBottom: 10
-                  }}
-                >{`// Testaccino tc.* API Scripting Cheat Sheet
+                <pre className="code mb-3 overflow-x-auto p-3 leading-relaxed">{`// Testaccino tc.* API Scripting Cheat Sheet
 const token = tc.getVar('AUTH_TOKEN');
 tc.setVar('USER_ID', res.json.data.id);
 tc.test('Status 200', () => expect(res.status).toBe(200));`}</pre>
@@ -1359,16 +1500,7 @@ tc.test('Status 200', () => expect(res.status).toBe(200));`}</pre>
               {apiMethod !== 'GET' && (
                 <textarea
                   rows={4}
-                  style={{
-                    width: '100%',
-                    background: '#0f172a',
-                    color: '#f1f5f9',
-                    border: '1px solid #334155',
-                    borderRadius: 6,
-                    padding: 8,
-                    marginBottom: 10,
-                    fontFamily: 'monospace'
-                  }}
+                  className="mb-2.5 w-full font-mono !text-[12px]"
                   placeholder='{"key": "value"}'
                   value={apiBody}
                   onChange={(e) => setApiBody(e.target.value)}

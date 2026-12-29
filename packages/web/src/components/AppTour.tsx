@@ -36,30 +36,23 @@ export function AppTour({ onClose }: Props) {
   const current = TOUR_STEPS[step];
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(2, 6, 23, 0.72)',
-        zIndex: 9999,
-        display: 'grid',
-        placeItems: 'center',
-        padding: 16
-      }}
-    >
-      <div className="panel" style={{ maxWidth: 460, width: '100%' }}>
-        <div className="badge" style={{ marginBottom: 8 }}>
+    <div className="fixed inset-0 z-[9999] grid place-items-center bg-black/45 p-4 backdrop-blur-[1px]">
+      <div
+        className="card w-full max-w-[460px] !p-6"
+        style={{ boxShadow: 'var(--shadow-popover)' }}
+      >
+        <div className="badge mb-3">
           Tour {step + 1} / {TOUR_STEPS.length}
         </div>
-        <h3>{current.title}</h3>
-        <p className="muted" style={{ fontSize: 13, lineHeight: 1.6, marginBottom: 16 }}>
+        <h3 className="!mb-2 text-[16px] font-semibold text-[var(--text-primary)]">{current.title}</h3>
+        <p className="mb-5 text-[13px] leading-relaxed text-[var(--text-secondary)]">
           {current.body}
         </p>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+        <div className="flex items-center justify-between gap-2">
           <button className="btn" onClick={onClose}>
             Lewati
           </button>
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div className="flex gap-1.5">
             {step > 0 && (
               <button className="btn" onClick={() => setStep(step - 1)}>
                 Kembali

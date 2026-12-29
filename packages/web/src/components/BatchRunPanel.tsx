@@ -38,7 +38,6 @@ export function BatchRunPanel({
   } | null>(null);
   const [liveRuns, setLiveRuns] = useState<RunSummary[]>([]);
 
-  // Latest run per test case (combining persisted runHistory + current live run)
   const latestByTc = useMemo(() => {
     const map = new Map<string, RunSummary>();
     for (const r of runHistory || []) {
@@ -156,13 +155,21 @@ export function BatchRunPanel({
     });
   };
 
+  const doneCount = progress && running ? progress.completed : summaryCounts.ran;
+  const passedCount = progress && running ? progress.passed : summaryCounts.passed;
+  const failedCount = progress && running ? progress.failed : summaryCounts.failed;
+  const pct = summaryCounts.total > 0 ? Math.round((doneCount / summaryCounts.total) * 100) : 0;
+
   return (
-    <div className="panel">
-      <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
-        <h3>Batch Run & Report ({summaryCounts.ran}/{summaryCounts.total} TC)</h3>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+    <div className="panel mx-auto max-w-[1400px]">
+      <div className="panel-header">
+        <div>
+          <h3>Batch Run &amp; Report ({summaryCounts.ran}/{summaryCounts.total} TC)</h3>
+          {msg && <p className="mt-1 mb-0 text-[12px] text-[var(--text-muted)]">{msg}</p>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           <select
-            style={{ width: 110 }}
+            className="!h-8 !w-[112px] !text-[12px]"
             value={concurrency}
             disabled={running}
             onChange={(e) => setConcurrency(Number(e.target.value))}
@@ -172,7 +179,7 @@ export function BatchRunPanel({
             <option value={3}>3x worker</option>
             <option value={4}>4x worker</option>
           </select>
-          <label className="checkbox-row" style={{ margin: 0, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+          <label className="checkbox-row m-0 whitespace-nowrap">
             <input
               type="checkbox"
               checked={showBrowser}
@@ -196,71 +203,85 @@ export function BatchRunPanel({
         </div>
       </div>
 
-      {msg && <div className="muted" style={{ marginBottom: 10 }}>{msg}</div>}
-
-      {/* Progress Bar */}
-      <div style={{ marginBottom: 12, padding: 10, borderRadius: 8, background: '#0f172a', border: '1px solid #334155' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 6 }}>
+      {/* Progress Bar Card */}
+      <div className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--bg-muted)] p-3.5">
+        <div className="mb-2 flex items-center justify-between text-[12.5px]">
           <span>
-            <strong>
-              {progress && running ? `${progress.completed} / ${progress.total}` : `${summaryCounts.ran} / ${summaryCounts.total}`}
+            <strong className="tabular-nums text-[var(--text-primary)]">
+              {doneCount} / {summaryCounts.total}
             </strong>{' '}
-            TC selesai ·{' '}
-            <span style={{ color: '#34d399' }}>
-              Passed: {progress && running ? progress.passed : summaryCounts.passed}
+            <span className="text-[var(--text-secondary)]">TC selesai</span> ·{' '}
+            <span className="font-medium tabular-nums text-[var(--success)]">
+              Passed: {passedCount}
             </span>{' '}
             ·{' '}
-            <span style={{ color: '#f87171' }}>
-              Failed: {progress && running ? progress.failed : summaryCounts.failed}
+            <span className="font-medium tabular-nums text-[var(--danger)]">
+              Failed: {failedCount}
             </span>
           </span>
-          <span className="muted">
-            {summaryCounts.total > 0
-              ? `${Math.round(((progress && running ? progress.completed : summaryCounts.ran) / summaryCounts.total) * 100)}%`
-              : '0%'}
-          </span>
+          <span className="font-medium tabular-nums text-[var(--text-muted)]">{pct}%</span>
         </div>
-        <div style={{ height: 10, borderRadius: 999, background: '#1e293b', overflow: 'hidden', display: 'flex' }}>
+        <div className="flex h-2.5 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
           <div
-            style={{
-              width: `${summaryCounts.total > 0 ? ((progress && running ? progress.passed : summaryCounts.passed) / summaryCounts.total) * 100 : 0}%`,
-              background: '#10b981',
-              transition: 'width 0.25s ease'
-            }}
+            className="h-full bg-[#10b981] transition-all duration-300"
+            style={{ width: `${summaryCounts.total > 0 ? (passedCount / summaryCounts.total) * 100 : 0}%` }}
           />
           <div
-            style={{
-              width: `${summaryCounts.total > 0 ? ((progress && running ? progress.failed : summaryCounts.failed) / summaryCounts.total) * 100 : 0}%`,
-              background: '#ef4444',
-              transition: 'width 0.25s ease'
-            }}
+            className="h-full bg-[#ef4444] transition-all duration-300"
+            style={{ width: `${summaryCounts.total > 0 ? (failedCount / summaryCounts.total) * 100 : 0}%` }}
           />
         </div>
         {running && progress?.currentCode && (
-          <div className="muted" style={{ marginTop: 6, fontSize: 11 }}>
-            Sedang jalan: <code>{progress.currentCode}</code> — {progress.currentName}
+          <div className="mt-2 text-[11.5px] text-[var(--text-muted)]">
+            Sedang jalan: <code className="font-mono text-[var(--text-primary)]">{progress.currentCode}</code> — {progress.currentName}
           </div>
         )}
       </div>
 
-      {/* Filter Pills */}
-      <div className="form-row" style={{ marginBottom: 10 }}>
-        <button className={filter === 'all' ? 'btn primary' : 'btn'} onClick={() => setFilter('all')}>
+      {/* Filter Segmented Pills */}
+      <div className="mb-3 flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] p-1 w-fit">
+        <button
+          type="button"
+          className={`cursor-pointer rounded-md border-0 px-3 py-1 text-[12px] font-medium transition-colors ${
+            filter === 'all'
+              ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+              : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+          onClick={() => setFilter('all')}
+        >
           Semua ({summaryCounts.total})
         </button>
-        <button className={filter === 'passed' ? 'btn success' : 'btn'} onClick={() => setFilter('passed')}>
+        <button
+          type="button"
+          className={`cursor-pointer rounded-md border-0 px-3 py-1 text-[12px] font-medium transition-colors ${
+            filter === 'passed'
+              ? 'bg-[var(--bg-surface)] text-[var(--success)] shadow-xs'
+              : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+          onClick={() => setFilter('passed')}
+        >
           Passed ({summaryCounts.passed})
         </button>
-        <button className={filter === 'failed' ? 'btn danger' : 'btn'} onClick={() => setFilter('failed')}>
+        <button
+          type="button"
+          className={`cursor-pointer rounded-md border-0 px-3 py-1 text-[12px] font-medium transition-colors ${
+            filter === 'failed'
+              ? 'bg-[var(--bg-surface)] text-[var(--danger)] shadow-xs'
+              : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+          onClick={() => setFilter('failed')}
+        >
           Failed ({summaryCounts.failed})
         </button>
       </div>
 
       {/* Split View: Results List + Selected Detail Report */}
-      <div style={{ display: 'grid', gridTemplateColumns: selectedRun ? '1fr 1fr' : '1fr', gap: 12 }}>
-        <div style={{ maxHeight: 480, overflowY: 'auto', border: '1px solid #334155', borderRadius: 8 }}>
+      <div className={`grid gap-3.5 ${selectedRun ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'}`}>
+        <div className="max-h-[520px] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--bg-surface)]">
           {orderedRuns.length === 0 ? (
-            <div className="muted" style={{ padding: 14 }}>Tidak ada test case pada filter ini.</div>
+            <div className="p-6 text-center text-[12.5px] text-[var(--text-muted)]">
+              Tidak ada test case pada filter ini.
+            </div>
           ) : (
             <table className="table">
               <tbody>
@@ -271,37 +292,31 @@ export function BatchRunPanel({
                     <tr
                       key={tc.id}
                       onClick={() => run && setSelectedRun(run)}
-                      style={{
-                        cursor: run ? 'pointer' : 'default',
-                        background: isSelected ? 'rgba(59,130,246,0.16)' : undefined
-                      }}
+                      className={`${run ? 'cursor-pointer' : ''} ${
+                        isSelected ? 'bg-[var(--bg-subtle)]' : ''
+                      }`}
                     >
-                      <td style={{ width: 64 }}>
+                      <td className="w-[78px]">
                         {run ? (
-                          <span
-                            style={{
-                              fontSize: 10,
-                              fontWeight: 700,
-                              color: run.status === 'passed' ? '#34d399' : '#f87171'
-                            }}
-                          >
+                          <span className={run.status === 'passed' ? 'pill-passed' : 'pill-failed'}>
                             {run.status.toUpperCase()}
                           </span>
                         ) : (
-                          <span className="muted" style={{ fontSize: 10 }}>-</span>
+                          <span className="pill-neutral">-</span>
                         )}
                       </td>
                       <td>
-                        <div style={{ fontWeight: 600, fontSize: 12 }}>
-                          <code>{tc.scenarioCode}</code> — {tc.name}
+                        <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                          <code className="font-mono text-[11.5px] font-semibold">{tc.scenarioCode}</code> — {tc.name}
                         </div>
                         {failedStep && (
-                          <div style={{ fontSize: 11, color: '#fca5a5', marginTop: 2 }}>
-                            Step #{failedStep.stepOrder} ({failedStep.type}): {(failedStep.error || '').split('\n')[0].slice(0, 90)}
+                          <div className="mt-0.5 text-[11.5px] text-[var(--danger)]">
+                            Step #{failedStep.stepOrder} ({failedStep.type}):{' '}
+                            {(failedStep.error || '').split('\n')[0].slice(0, 90)}
                           </div>
                         )}
                       </td>
-                      <td style={{ width: 70, textAlign: 'right' }} className="muted">
+                      <td className="w-[78px] text-right font-mono text-[11.5px] tabular-nums text-[var(--text-muted)]">
                         {run ? `${run.durationMs}ms` : ''}
                       </td>
                     </tr>
@@ -313,17 +328,25 @@ export function BatchRunPanel({
         </div>
 
         {selectedRun && (
-          <div style={{ maxHeight: 480, overflowY: 'auto', border: '1px solid #334155', borderRadius: 8, padding: 12, background: '#0f172a' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8 }}>
+          <div className="max-h-[520px] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-3.5">
+            <div className="mb-3 flex items-start justify-between gap-2 border-b border-[var(--border)] pb-3">
               <div>
-                <strong>{selectedRun.scenarioCode}</strong>
-                <div className="muted" style={{ fontSize: 11 }}>{selectedRun.scenarioName}</div>
+                <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                  {selectedRun.scenarioCode}
+                </div>
+                <div className="text-[12px] text-[var(--text-muted)]">{selectedRun.scenarioName}</div>
               </div>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button className="btn success" style={{ fontSize: 11, padding: '4px 8px' }} onClick={() => onRunSingle(selectedRun.testCaseId)}>
+              <div className="flex shrink-0 gap-1.5">
+                <button
+                  className="btn success !h-7 !px-2.5 !text-[11.5px]"
+                  onClick={() => onRunSingle(selectedRun.testCaseId)}
+                >
                   <Play size={11} /> Run Ulang
                 </button>
-                <button className="btn" style={{ fontSize: 11, padding: '4px 8px' }} onClick={() => setSelectedRun(null)}>
+                <button
+                  className="btn !h-7 !px-2.5 !text-[11.5px]"
+                  onClick={() => setSelectedRun(null)}
+                >
                   Tutup
                 </button>
               </div>
@@ -333,18 +356,21 @@ export function BatchRunPanel({
                 <li key={r.stepId} className={`result-item ${r.status}`}>
                   <div className="result-head">
                     {r.status === 'passed' ? (
-                      <CheckCircle2 size={14} />
+                      <CheckCircle2 size={14} className="text-[var(--success)]" />
                     ) : r.status === 'failed' ? (
-                      <XCircle size={14} />
+                      <XCircle size={14} className="text-[var(--danger)]" />
                     ) : (
-                      <Clock size={14} />
+                      <Clock size={14} className="text-[var(--text-muted)]" />
                     )}
-                    <strong>Step {r.stepOrder}: {r.type}</strong>
-                    <span className="muted">{r.durationMs}ms</span>
+                    <strong className="text-[12.5px]">
+                      Step {r.stepOrder}: {r.type}
+                    </strong>
+                    <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                      {r.durationMs}ms
+                    </span>
                     {r.status === 'failed' && (
                       <button
-                        className="btn"
-                        style={{ marginLeft: 'auto', fontSize: 10, padding: '2px 6px' }}
+                        className="btn !ml-auto !h-6 !px-2 !text-[11px]"
                         onClick={() => onJumpToStep(selectedRun.testCaseId, r.stepId)}
                       >
                         Go to Step #{r.stepOrder} <ArrowRight size={10} />
