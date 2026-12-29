@@ -126,29 +126,70 @@ export function exportTsv(project: Project): string {
 }
 
 export function exportMarkdownMatrix(project: Project): string {
-  const total = project.testCases?.length || 0;
-  const passed = (project.testCases || []).filter((t) => t.lastRunStatus === 'passed').length;
-  const failed = (project.testCases || []).filter((t) => t.lastRunStatus === 'failed').length;
-  const blocked = (project.testCases || []).filter((t) => t.lastRunStatus === 'blocked').length;
+  const testCases = project.testCases || [];
+  const history = project.runHistory || [];
+  const total = testCases.length;
+  const passed = testCases.filter((t) => t.lastRunStatus === 'passed').length;
+  const failed = testCases.filter((t) => t.lastRunStatus === 'failed').length;
+  const blocked = testCases.filter((t) => t.lastRunStatus === 'blocked').length;
+  const outOfScope = testCases.filter((t) => t.lastRunStatus === 'out_of_scope').length;
+  const inScopeTotal = total - outOfScope;
+  const passRate = inScopeTotal > 0 ? Math.round((passed / inScopeTotal) * 100) : 0;
+
+  const escCell = (val: unknown): string => String(val ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  const formatStatus = (status: string): string =>
+    status === 'out_of_scope' ? 'OUT OF SCOPE' : status.toUpperCase();
 
   const lines = [
-    `# QA Matrix — ${project.name}`,
+    `# QA Matrix & Defect Report — ${project.name}`,
     '',
     `- **Base URL:** ${project.baseUrl}`,
-    `- **Total Test Cases:** ${total}`,
-    `- **Passed:** ${passed} | **Failed:** ${failed} | **Blocked:** ${blocked}`,
+    `- **Total Test Cases:** ${total} (In-Scope: ${inScopeTotal}, Out of Scope: ${outOfScope})`,
+    `- **Pass Rate (In-Scope):** ${passRate}% (${passed}/${inScopeTotal})`,
+    `- **Passed:** ${passed} | **Failed:** ${failed} | **Blocked:** ${blocked} | **Out of Scope:** ${outOfScope}`,
     '',
-    '| Code | Module | Scenario | Platform | Priority | Steps | Status |',
-    '| :--- | :--- | :--- | :--- | :--- | :---: | :--- |'
+    '| Code | Module | Category | Scenario | Platform | Priority | Steps | Status |',
+    '| :--- | :--- | :--- | :--- | :--- | :--- | :---: | :--- |'
   ];
 
-  for (const tc of project.testCases || []) {
+  for (const tc of testCases) {
+    const category = tc.meta && typeof tc.meta.category === 'string' ? tc.meta.category : '-';
     lines.push(
-      `| ${tc.scenarioCode} | ${tc.module} | ${tc.name} | ${tc.platform} | ${tc.priority} | ${tc.steps?.length || 0} | ${tc.lastRunStatus.toUpperCase()} |`
+      `| ${escCell(tc.scenarioCode)} | ${escCell(tc.module)} | ${escCell(category)} | ${escCell(tc.name)} | ${escCell(tc.platform)} | ${escCell(tc.priority)} | ${tc.steps?.length || 0} | ${formatStatus(tc.lastRunStatus)} |`
     );
   }
 
-  return lines.join('\n');
+  const defects = testCases.filter((t) => t.lastRunStatus === 'failed' || t.lastRunStatus === 'blocked');
+  if (defects.length > 0) {
+    lines.push('', '## Defect Summary', '');
+    for (const tc of defects) {
+      const latestRun = history.find((r) => r.testCaseId === tc.id);
+      const failedStep = latestRun?.stepResults?.find((s) => s.status === 'failed');
+      const shotFile = failedStep?.screenshotFile || latestRun?.stepResults?.find((s) => s.screenshotFile)?.screenshotFile;
+      lines.push(`### ${tc.scenarioCode} — ${tc.name} (${formatStatus(tc.lastRunStatus)})`);
+      if (failedStep) {
+        lines.push(`- **Failed Step:** #${failedStep.stepOrder} (\`${failedStep.type}\`)`);
+        if (failedStep.targetUrl) lines.push(`- **URL:** ${failedStep.targetUrl}`);
+        if (failedStep.expected) lines.push(`- **Expected:** ${failedStep.expected}`);
+        if (failedStep.responseActual) lines.push(`- **Actual:** ${failedStep.responseActual}`);
+        if (failedStep.error) lines.push(`- **Error:**\n\`\`\`text\n${failedStep.error.trim()}\n\`\`\``);
+      } else {
+        if (tc.expectedResult) lines.push(`- **Expected:** ${tc.expectedResult}`);
+        if (tc.actualResult) lines.push(`- **Actual:** ${tc.actualResult}`);
+      }
+      if (tc.meta && typeof tc.meta.bugNote === 'string' && tc.meta.bugNote.trim()) {
+        lines.push(`- **Bug Note:** ${tc.meta.bugNote.trim()}`);
+      }
+      if (shotFile) {
+        lines.push(
+          `- **Screenshot:** \`${shotFile}\` ([Lihat Bukti](/api/artifacts/${encodeURIComponent(project.id)}/screenshots/${encodeURIComponent(shotFile)}))`
+        );
+      }
+      lines.push('');
+    }
+  }
+
+  return lines.join('\n').trimEnd();
 }
 
 export type CiProvider = 'github' | 'gitlab' | 'jenkins' | 'bitbucket';

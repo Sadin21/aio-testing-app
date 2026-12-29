@@ -558,20 +558,32 @@ export async function runPlayback(steps: TestStep[], options: RunPlaybackOptions
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 const axeWin = (window as any).axe;
                 const res = await axeWin.run(sel || document);
-                return (res.violations || []).map((v: { id: string; impact?: string; help: string; nodes: unknown[] }) => ({
-                  id: v.id,
-                  impact: v.impact || 'unknown',
-                  help: v.help,
-                  count: v.nodes?.length || 0
-                }));
+                return (res.violations || []).map(
+                  (v: { id: string; impact?: string; help: string; nodes?: Array<{ target?: string[] }> }) => ({
+                    id: v.id,
+                    impact: v.impact || 'unknown',
+                    help: v.help,
+                    count: v.nodes?.length || 0,
+                    targets: (v.nodes || [])
+                      .slice(0, 3)
+                      .map((n) => (Array.isArray(n.target) ? n.target.join(' ') : ''))
+                      .filter(Boolean)
+                  })
+                );
               }, contextSelector);
               usedSelector = contextSelector || 'document (axe-core)';
               if (violations.length > 0) {
-                const summary = violations
-                  .slice(0, 6)
-                  .map((v: { id: string; impact: string; help: string; count: number }) => `[${v.impact}] ${v.id} (${v.count}x): ${v.help}`)
-                  .join('\n');
-                throw new Error(`axe-core found ${violations.length} accessibility violation(s):\n${summary}`);
+                const maxShown = 10;
+                const lines = violations.slice(0, maxShown).map(
+                  (v: { id: string; impact: string; help: string; count: number; targets: string[] }) => {
+                    const targetHint = v.targets.length > 0 ? ` -> ${v.targets.join(', ')}` : '';
+                    return `[${v.impact}] ${v.id} (${v.count}x): ${v.help}${targetHint}`;
+                  }
+                );
+                if (violations.length > maxShown) {
+                  lines.push(`...dan ${violations.length - maxShown} pelanggaran lainnya`);
+                }
+                throw new Error(`axe-core found ${violations.length} accessibility violation(s):\n${lines.join('\n')}`);
               }
               break;
             }
