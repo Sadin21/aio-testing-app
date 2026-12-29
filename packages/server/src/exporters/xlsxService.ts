@@ -150,6 +150,21 @@ export async function exportProjectToXlsx(project: Project): Promise<Buffer> {
     }
   }
 
+  const categoryList =
+    '"business_flow,ui_design,ux_interaction,defect_reporting,security_basic,db_seed,rate_limit,multi_viewport,concurrency,security_deep,manual_visual"';
+  const maxCategoryRow = Math.max(500, (project.testCases?.length || 0) + 100);
+  for (let r = 2; r <= maxCategoryRow; r++) {
+    tcSheet.getCell(`M${r}`).dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      formulae: [categoryList],
+      showErrorMessage: true,
+      errorTitle: 'Category tidak valid',
+      error:
+        'Pilih dari daftar: business_flow, ui_design, ux_interaction, defect_reporting, security_basic, db_seed, rate_limit, multi_viewport, concurrency, security_deep, manual_visual.'
+    };
+  }
+
   const arrayBuffer = await workbook.xlsx.writeBuffer();
   return Buffer.from(arrayBuffer);
 }
