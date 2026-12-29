@@ -699,25 +699,9 @@ export function App() {
             <div className="flex min-h-0 flex-1 flex-col">
               {/* Outer Section: TEST SUITES */}
               <div className="mb-2 flex items-center justify-between gap-2 px-1">
-                <label className="section-title !m-0 inline-flex cursor-pointer items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={
-                      activeProject.testCases.length > 0 &&
-                      selectedTcIds.size === activeProject.testCases.length
-                    }
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        setSelectedTcIds(new Set(activeProject.testCases.map((tc) => tc.id)));
-                      } else {
-                        setSelectedTcIds(new Set());
-                      }
-                    }}
-                  />
-                  <span>
-                    Test Suites ({(activeProject.suites || []).length})
-                  </span>
-                </label>
+                <span className="section-title !m-0">
+                  Test Suites ({(activeProject.suites || []).length})
+                </span>
                 {selectedTcIds.size > 0 && (
                   <button
                     className="btn danger !h-6 !px-2 !text-[10.5px]"
@@ -933,9 +917,30 @@ export function App() {
                         {!isCollapsed && (
                           <div className="border-t border-[var(--border)] bg-[var(--bg-muted)] p-1.5">
                             <div className="mb-1.5 flex items-center justify-between px-1">
-                              <span className="text-[9.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                                Test Cases ({group.items.length})
-                              </span>
+                              <label
+                                className="inline-flex cursor-pointer items-center gap-1.5 text-[9.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                                title={`Pilih semua test case di ${group.name}`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  className="shrink-0"
+                                  checked={
+                                    group.items.length > 0 &&
+                                    group.items.every((tc) => selectedTcIds.has(tc.id))
+                                  }
+                                  onChange={(e) => {
+                                    setSelectedTcIds((prev) => {
+                                      const next = new Set(prev);
+                                      for (const tc of group.items) {
+                                        if (e.target.checked) next.add(tc.id);
+                                        else next.delete(tc.id);
+                                      }
+                                      return next;
+                                    });
+                                  }}
+                                />
+                                <span>Test Cases ({group.items.length})</span>
+                              </label>
                               <label
                                 className="inline-flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-[10px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                                 title={`Import .xlsx langsung ke ${group.name}`}
